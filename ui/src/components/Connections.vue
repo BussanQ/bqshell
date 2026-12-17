@@ -31,9 +31,10 @@ import {
   profiles,
   save,
   saveLater,
+  toast,
   ui,
 } from '../state'
-import { api, clone, date, pick, reveal, uid, validName } from '../bridge'
+import { api, clone, copy, date, pick, reveal, uid, validName } from '../bridge'
 import { protocols, type Profile } from '../types'
 import Modal from './Modal.vue'
 const props = defineProps<{ compact?: boolean }>()
@@ -168,9 +169,18 @@ function actions(e: MouseEvent, p: Profile) {
       { name: '恢复', run: () => restore([p]) },
       { name: '永久删除', run: () => remove([p], true), danger: true },
     ])
+  const host = p.host.trim()
   menu(e, [
     { name: '连接', run: () => connect(p) },
     { name: '在 SFTP 中打开', run: () => connect(fileOnlyProfile(p)), disabled: p.protocol !== 'ssh' },
+    {
+      name: '复制主机',
+      disabled: !host || p.protocol === 'local' || p.protocol === 'serial',
+      run: async () => {
+        await copy(host)
+        toast('已复制主机地址')
+      },
+    },
     null,
     { name: '编辑连接', run: () => (ui.draft = clone(p)) },
     { name: '创建副本', run: () => duplicate(p) },
