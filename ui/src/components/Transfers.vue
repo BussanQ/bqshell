@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, FolderOpen, Pause, Play, RefreshCw, Trash2, X } from '@lucide/vue'
+import { ArrowDown, ArrowUp, Check, FolderOpen, Pause, Play, RefreshCw, Trash2, X } from '@lucide/vue'
 import { api, basename, bytes, pct, reveal } from '../bridge'
 import { confirm, fail, isOnline, jobs, refreshJobs, running } from '../state'
 import type { Job } from '../types'
@@ -9,9 +9,16 @@ const titles: Record<string, string> = {
   canceled: '已取消',
   waiting: '排队中',
   paused: '已暂停',
-  active: '传输中',
   error: '失败',
 }
+const directions = { upload: '上传', download: '下载', copy: '复制' }
+const speeds = computed(() => {
+  const totals = { upload: 0, download: 0 }
+  for (const j of running.value) {
+    if (j.state === 'active' && j.direction !== 'copy') totals[j.direction] += j.bytesPerSecond
+  }
+  return totals
+})
 const finished = computed(() => jobs.value.filter((j) => j.ended))
 async function control(text: string, id = '') {
   await api('queue.control', { id, text })
@@ -36,9 +43,11 @@ async function retry(j: Job) {
 </script>
 <template>
   <div class="flex-pane">
-    <div class="toolbar slim">
-      <strong>传输队列</strong
-      ><span class="muted grow">{{ running.length }} 项进行中 · {{ finished.length }} 项已结束</span>
+    <div class="toolbar slim transfer-summary">
+      <strong>传输队列</strong>
+      <span class="muted">{{ running.length }} 项进行中 · {{ finished.length }} 项已结束</span>
+      <span class="row tight"><ArrowUp class="success" />上传 {{ bytes(speeds.upload) }}/s</span>
+      <span class="row tight"><ArrowDown class="blue" />下载 {{ bytes(speeds.download) }}/s</span>
       <button :disabled="!finished.length" @click="control('clear')"><Trash2 />清理已结束任务</button>
     </div>
     <div class="scroll grow">
@@ -65,7 +74,14 @@ async function retry(j: Job) {
             文件</small
           >
         </div>
-        <span :class="{ danger: !!j.error, success: j.state === 'done' }">{{ titles[j.state] }}</span>
+        <div class="transfer-status">
+          <span :class="{ danger: !!j.error, success: j.state === 'done' }">
+            {{ directions[j.direction] }}{{ j.state === 'active' ? '中' : titles[j.state] }}
+          </span>
+          <small v-if="j.state === 'active' || j.state === 'done'">
+            {{ j.state === 'done' ? '平均 ' : '' }}{{ bytes(j.bytesPerSecond) }}/s
+          </small>
+        </div>
         <div class="row tight">
           <template v-if="!j.ended">
             <button

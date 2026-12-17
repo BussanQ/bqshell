@@ -22,19 +22,59 @@ type transfer struct {
 
 type jobState struct {
 	transfer
-	ID       string         `json:"id"`
-	State    string         `json:"state"`
-	Error    string         `json:"error"`
-	Conflict bool           `json:"conflict"`
-	Progress files.Progress `json:"progress"`
-	Started  int64          `json:"started"`
-	Ended    int64          `json:"ended"`
+	ID             string         `json:"id"`
+	State          string         `json:"state"`
+	Error          string         `json:"error"`
+	Conflict       bool           `json:"conflict"`
+	Progress       files.Progress `json:"progress"`
+	Direction      string         `json:"direction"`
+	BytesPerSecond float64        `json:"bytesPerSecond"`
+	Started        int64          `json:"started"`
+	Ended          int64          `json:"ended"`
+}
+
+type speedSample struct {
+	at    time.Time
+	bytes int64
 }
 
 type job struct {
 	jobState
-	resume chan struct{}
-	cancel context.CancelFunc
+	resume      chan struct{}
+	cancel      context.CancelFunc
+	activeSince time.Time
+	activeTime  time.Duration
+	samples     []speedSample
+}
+
+func (j *job) activate(now time.Time) {
+	j.State = "active"
+	j.activeSince = now
+	j.samples = []speedSample{{at: now, bytes: j.Progress.Transferred}}
+}
+
+func (j *job) stopTiming(now time.Time) {
+	if !j.activeSince.IsZero() {
+		j.activeTime += now.Sub(j.activeSince)
+		j.activeSince = time.Time{}
+	}
+	j.BytesPerSecond = 0
+	j.samples = nil
+}
+
+// A single SFTP block can span several polls. Keep the last sample at or
+// before the window boundary so a partial block interval doesn't erase the rate.
+func (j *job) sampleSpeed(now time.Time) {
+	const window = 3 * time.Second
+	if len(j.samples) == 0 || now.Sub(j.samples[len(j.samples)-1].at) < 300*time.Millisecond {
+		return
+	}
+	for len(j.samples) > 1 && now.Sub(j.samples[1].at) >= window {
+		j.samples = j.samples[1:]
+	}
+	base := j.samples[0]
+	j.BytesPerSecond = float64(j.Progress.Transferred-base.bytes) / now.Sub(base.at).Seconds()
+	j.samples = append(j.samples, speedSample{at: now, bytes: j.Progress.Transferred})
 }
 
 type queue struct {
@@ -62,7 +102,9 @@ func (q *queue) list() []jobState {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	rows := make([]jobState, 0, len(q.jobs))
+	now := time.Now()
 	for _, j := range q.jobs {
+		j.sampleSpeed(now)
 		rows = append(rows, j.jobState)
 	}
 	slices.Reverse(rows)
@@ -84,15 +126,17 @@ func (q *queue) control(id, op string) error {
 		case "pause":
 			if j.resume == nil {
 				j.resume = make(chan struct{})
+				j.stopTiming(time.Now())
 				j.State = "paused"
 			}
 		case "resume":
 			if j.resume != nil {
 				close(j.resume)
 				j.resume = nil
-				j.State = "active"
 				if j.Started == 0 {
 					j.State = "waiting"
+				} else {
+					j.activate(time.Now())
 				}
 			}
 		case "cancel":
@@ -139,6 +183,14 @@ func (e *Engine) enqueue(t transfer) (string, error) {
 	}
 	ctx, cancel := context.WithCancel(q.ctx)
 	j := &job{jobState: jobState{ID: rand.Text(), transfer: t, State: "waiting"}, cancel: cancel}
+	switch {
+	case src == e.local && dst != e.local:
+		j.Direction = "upload"
+	case src != e.local && dst == e.local:
+		j.Direction = "download"
+	default:
+		j.Direction = "copy"
+	}
 	q.jobs = append(q.jobs, j)
 	stopSrc := context.AfterFunc(srcCtx, cancel)
 	stopDst := context.AfterFunc(dstCtx, cancel)
@@ -172,9 +224,10 @@ func (e *Engine) enqueue(t transfer) (string, error) {
 				return ctx.Err()
 			}
 			q.mu.Lock()
-			j.Started = time.Now().UnixMilli()
+			now := time.Now()
+			j.Started = now.UnixMilli()
 			if j.resume == nil {
-				j.State = "active"
+				j.activate(now)
 			}
 			q.mu.Unlock()
 			opts := t.Options
@@ -188,10 +241,15 @@ func (e *Engine) enqueue(t transfer) (string, error) {
 		result := run()
 		q.mu.Lock()
 		defer q.mu.Unlock()
-		j.Ended = time.Now().UnixMilli()
+		now := time.Now()
+		j.Ended = now.UnixMilli()
+		j.stopTiming(now)
 		switch {
 		case result == nil:
 			j.State = "done"
+			if j.activeTime > 0 {
+				j.BytesPerSecond = float64(j.Progress.Transferred) / j.activeTime.Seconds()
+			}
 		case errors.Is(result, context.Canceled) || ctx.Err() != nil:
 			j.State = "canceled"
 		default:

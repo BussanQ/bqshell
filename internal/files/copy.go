@@ -29,11 +29,13 @@ type Options struct {
 }
 
 type Progress struct {
-	Path      string `json:"path"`
-	Bytes     int64  `json:"bytes"`
-	Total     int64  `json:"total"`
-	Files     int    `json:"files"`
-	FileCount int    `json:"fileCount"`
+	// Transferred counts only new file data, excluding verified resume offsets and skipped files.
+	Transferred int64  `json:"-"`
+	Path        string `json:"path"`
+	Bytes       int64  `json:"bytes"`
+	Total       int64  `json:"total"`
+	Files       int    `json:"files"`
+	FileCount   int    `json:"fileCount"`
 }
 
 type transfer struct {
@@ -437,6 +439,7 @@ func (r transferReader) Read(p []byte) (int, error) {
 	}
 	n, err := r.r.Read(p)
 	r.t.progress.Bytes += int64(n)
+	r.t.progress.Transferred += int64(n)
 	r.t.emit(false)
 	return n, err
 }

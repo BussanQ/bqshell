@@ -219,6 +219,8 @@ export type Job = Transfer & {
   state: string
   error: string
   conflict: boolean
+  direction: 'upload' | 'download' | 'copy'
+  bytesPerSecond: number
   progress: { bytes: number; total: number; path: string; files: number; fileCount: number }
   started: number
   ended: number

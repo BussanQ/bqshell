@@ -288,7 +288,7 @@ function infoCopy() {
     {{
       t.status !== 'online'
         ? '等待连接'
-        : t.profile.noExec
+        : ssh(t.profile) && t.profile.noExec
           ? '此连接已禁用 Exec Channel'
           : '当前协议不支持监控'
     }}

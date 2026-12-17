@@ -389,6 +389,18 @@
   color: var(--danger);
   background: var(--warn-bg);
 }
+.toolbar.transfer-summary {
+  flex-wrap: wrap;
+  column-gap: 14px;
+}
+.transfer-summary button {
+  margin-left: auto;
+}
+.transfer-status {
+  flex: 0 0 108px;
+  text-align: right;
+  white-space: nowrap;
+}
 .progress-col {
   width: 27%;
   display: flex;
@@ -552,6 +564,15 @@
   }
   .transfer.item-row .progress-col {
     flex: 1;
+  }
+}
+@container session (max-width:340px) {
+  .transfer.item-row .progress-col {
+    flex-basis: 100%;
+  }
+  .transfer-status {
+    flex-grow: 1;
+    text-align: left;
   }
 }
 @container session (max-width:285px) {

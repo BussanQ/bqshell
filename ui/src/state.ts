@@ -258,7 +258,7 @@ export function fresh(protocol: Protocol = 'ssh'): Profile {
     jumpId: '',
     timeout: 90,
     keepAlive: 30,
-    noExec: false,
+    noExec: true,
     tls: '',
     backspace: db.settings.backspace,
     deleteKey: db.settings.deleteKey,

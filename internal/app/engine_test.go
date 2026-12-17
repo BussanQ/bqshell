@@ -118,6 +118,8 @@ func (s *fakeHost) handle(channel ssh.NewChannel) {
 		case "exec":
 			req.Reply(true, nil)
 			go ssh.DiscardRequests(reqs)
+			// Consume the monitor script before closing the channel, without executing it.
+			io.Copy(io.Discard, c)
 			io.WriteString(c, `BQ_MACHINE loopback 6.6.2 x86_64
 BQ_OS "Linux reference fixture"
 BQ_MODEL Test CPU
@@ -178,6 +180,53 @@ func call[T any](t *testing.T, e *Engine, method string, params any) T {
 }
 
 type args map[string]any
+
+func TestTransferSpeed(t *testing.T) {
+	var j job
+	start := time.Now()
+	j.activate(start)
+	j.Progress = files.Progress{Bytes: 8192, Transferred: 1024}
+	j.sampleSpeed(start.Add(500 * time.Millisecond))
+	if j.BytesPerSecond != 2048 {
+		t.Fatal("unexpected speed after partial resume", j.BytesPerSecond)
+	}
+	j.sampleSpeed(start.Add(time.Second))
+	if j.BytesPerSecond != 1024 {
+		t.Fatal("short gap should still count the previous block", j.BytesPerSecond)
+	}
+	j.stopTiming(start.Add(time.Second))
+	j.activate(start.Add(6 * time.Second))
+	j.Progress.Transferred += 512
+	j.sampleSpeed(start.Add(7 * time.Second))
+	if j.BytesPerSecond != 512 {
+		t.Fatal("incorrect speed after pause", j.BytesPerSecond)
+	}
+	j.stopTiming(start.Add(7 * time.Second))
+	if j.activeTime != 2*time.Second || j.BytesPerSecond != 0 {
+		t.Fatal("pause counted as transfer time or speed not cleared", j.activeTime, j.BytesPerSecond)
+	}
+}
+
+func TestTransferSpeedBetweenBlocks(t *testing.T) {
+	var j job
+	start := time.Now()
+	j.activate(start)
+	const poll = 450 * time.Millisecond
+	// A 512 KiB SFTP block arrives every third UI refresh.
+	for i := 1; i <= 30; i++ {
+		if i%3 == 0 {
+			j.Progress.Transferred += 512 << 10
+		}
+		j.sampleSpeed(start.Add(time.Duration(i) * poll))
+		if i >= 3 && j.BytesPerSecond <= 0 {
+			t.Fatalf("speed dropped to zero at refresh %d", i)
+		}
+	}
+	j.sampleSpeed(start.Add(30*poll + 4*time.Second))
+	if j.BytesPerSecond != 0 {
+		t.Fatal("stalled transfer still showing speed", j.BytesPerSecond)
+	}
+}
 
 func TestWindowSSHFilesAndMonitor(t *testing.T) {
 	s := serve(t)
@@ -244,7 +293,7 @@ func TestWindowSSHFilesAndMonitor(t *testing.T) {
 		t.Fatal("queue timed out")
 		return jobState{}
 	}
-	if j := run(upload); j.State != "done" {
+	if j := run(upload); j.State != "done" || j.Direction != "upload" || j.BytesPerSecond <= 0 {
 		t.Fatal(j)
 	}
 	file := args{"session": "test", "path": "/test.yaml"}
@@ -259,7 +308,7 @@ func TestWindowSSHFilesAndMonitor(t *testing.T) {
 		t.Fatal("file conflict was lost", j)
 	}
 	download := transfer{Source: "test", Destination: "local", From: "/test.yaml", To: src + ".copy", Options: files.Options{Verify: true}}
-	if j := run(download); j.State != "done" {
+	if j := run(download); j.State != "done" || j.Direction != "download" || j.BytesPerSecond <= 0 {
 		t.Fatal(j)
 	}
 	if b, err := os.ReadFile(download.To); err != nil || string(b) != doc.Text {
@@ -273,7 +322,11 @@ func TestWindowSSHFilesAndMonitor(t *testing.T) {
 		t.Fatal("expected to reuse the SSH connection")
 	}
 	call[any](t, engine, "close", session)
-	call[any](t, engine, "open", args{"session": "new", "profile": profile, "password": "fixture"})
+	profile.NoExec = true
+	opened := call[struct{ Monitor bool }](t, engine, "open", args{"session": "new", "profile": profile, "password": "fixture"})
+	if opened.Monitor {
+		t.Fatal("monitor enabled with Exec Channel disabled")
+	}
 	if asked.Load() != 2 {
 		t.Fatal("host key was not remembered")
 	}

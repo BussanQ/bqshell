@@ -195,7 +195,7 @@ func PreviewFinalShell(root string) (Preview, error) {
 					continue
 				}
 				key := func(n int) string { return map[int]string{0: "vt", 1: "del", 2: "bs"}[n] }
-				q := Profile{ID: rand.Text(), Name: v.Name, Folder: group, Note: v.Description, NoExec: v.Exec != nil && !*v.Exec, Backspace: key(v.Backspace), DeleteKey: key(v.Delete), ProxyID: proxyIDs[v.ProxyID], Config: transport.Config{Protocol: "ssh", Host: v.Host, Port: v.Port, User: v.User, Auth: auth, Encoding: v.Encoding, Timeout: 60, KeepAlive: 30}}
+				q := Profile{ID: rand.Text(), Name: v.Name, Folder: group, Note: v.Description, NoExec: v.Exec == nil || !*v.Exec, Backspace: key(v.Backspace), DeleteKey: key(v.Delete), ProxyID: proxyIDs[v.ProxyID], Config: transport.Config{Protocol: "ssh", Host: v.Host, Port: v.Port, User: v.User, Auth: auth, Encoding: v.Encoding, Timeout: 60, KeepAlive: 30}}
 				if v.ProxyID != "" && v.ProxyID != "0" && q.ProxyID == "" {
 					p.warn(v.Name + " 缺少对应的代理，已跳过，避免误用直连")
 					p.Skipped++

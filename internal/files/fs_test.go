@@ -227,7 +227,16 @@ func TestCancelAndResume(t *testing.T) {
 		t.Fatal("resumed mismatched prefix")
 	}
 	requireOK(t, os.WriteFile(src, data, 0600))
-	requireOK(t, Copy(t.Context(), f, src, f, dst, opts, nil))
+	var end Progress
+	report := func(p Progress) { end = p }
+	requireOK(t, Copy(t.Context(), f, src, f, dst, opts, report))
+	if end.Bytes != int64(len(data)) || end.Transferred != end.Bytes-entries[0].Size {
+		t.Fatal("resumed transfer counted existing bytes", end)
+	}
+	requireOK(t, Copy(t.Context(), f, src, f, dst, opts, report))
+	if end.Transferred != 0 || end.Bytes != int64(len(data)) {
+		t.Fatal("skipped file counted as transferred", end)
+	}
 	out, err = os.ReadFile(dst)
 	requireOK(t, err)
 	if !bytes.Equal(out, data) {

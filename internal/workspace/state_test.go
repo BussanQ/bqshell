@@ -84,6 +84,22 @@ func TestSecretBindingAndTrust(t *testing.T) {
 	}
 }
 
+func TestImportExecDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test_connect_config.json")
+	for flag, wantNoExec := range map[string]bool{
+		"": true, `,"exec_channel_enable":false`: true, `,"exec_channel_enable":true`: false,
+	} {
+		record := `{"conection_type":100,"host":"example.test","port":22,"authentication_type":1` + flag + "}"
+		if err := os.WriteFile(path, []byte(record), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := PreviewFinalShell(path)
+		if err != nil || len(p.Data.Profiles) != 1 || p.Data.Profiles[0].NoExec != wantNoExec {
+			t.Fatal(record, p, err)
+		}
+	}
+}
+
 func TestImportFolders(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "conn", "g"), 0700); err != nil {
