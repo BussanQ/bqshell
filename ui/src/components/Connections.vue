@@ -1,0 +1,425 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import {
+  ArrowUpFromLine,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Folder,
+  FolderPlus,
+  History,
+  Monitor,
+  MoreHorizontal,
+  Network,
+  Pencil,
+  Plus,
+  Search,
+  Server,
+  Star,
+  Trash2,
+  Undo2,
+} from '@lucide/vue'
+import {
+  ask,
+  confirm,
+  connect,
+  db,
+  fail,
+  fileOnlyProfile,
+  fresh,
+  menu,
+  profiles,
+  save,
+  saveLater,
+  ui,
+} from '../state'
+import { api, clone, date, pick, reveal, uid, validName } from '../bridge'
+import { protocols, type Profile } from '../types'
+import Modal from './Modal.vue'
+const props = defineProps<{ compact?: boolean }>()
+const search = ref(''),
+  field = ref(''),
+  group = ref('*')
+const collapse = ref<string[]>([]),
+  selected = ref<string[]>([])
+const fields: Record<string, string> = {
+  name: '名称',
+  host: '主机',
+  port: '端口',
+  user: '用户名',
+  note: '备注',
+}
+const all = computed(() =>
+  db.profiles
+    .filter((p) => {
+      if ((group.value === 'trash') !== !!p.deleted) return false
+      if (group.value === 'fav' && !p.favorite) return false
+      if (group.value === 'recent' && !p.last) return false
+      if (group.value.startsWith('/') && !('/' + p.folder + '/').startsWith(group.value + '/')) return false
+      if (!search.value.trim()) return true
+      return (field.value ? [field.value] : Object.keys(fields)).some((k) =>
+        String(p[k as keyof Profile] || '')
+          .toLowerCase()
+          .includes(search.value.trim().toLowerCase()),
+      )
+    })
+    .sort((a, b) =>
+      group.value === 'recent'
+        ? b.last - a.last
+        : +b.favorite - +a.favorite || a.name.localeCompare(b.name, 'zh-CN'),
+    ),
+)
+const folders = computed(() =>
+  [...new Set([...db.folders, ...profiles.value.map((p) => p.folder).filter(Boolean)])].sort((a, b) =>
+    a.localeCompare(b, 'zh-CN'),
+  ),
+)
+const groups = computed(() => [
+  { id: '*', name: '所有连接', icon: Server, count: profiles.value.length },
+  { id: 'fav', name: '收藏', icon: Star, count: profiles.value.filter((p) => p.favorite).length },
+  { id: 'recent', name: '最近连接', icon: History, count: profiles.value.filter((p) => p.last).length },
+  ...folders.value.map((f) => ({
+    id: '/' + f,
+    name: f.split('/').at(-1)!,
+    icon: Folder,
+    count: profiles.value.filter((p) => p.folder === f || p.folder.startsWith(f + '/')).length,
+  })),
+  { id: 'trash', name: '回收站', icon: Trash2, count: db.profiles.filter((p) => p.deleted).length },
+])
+const checked = computed(() => all.value.filter((p) => selected.value.includes(p.id)))
+const treeFolders = computed(() =>
+  folders.value.filter((f) => search.value || !collapse.value.some((parent) => f.startsWith(parent + '/'))),
+)
+function add(folder = '') {
+  ui.draft = { ...fresh(), folder }
+}
+function duplicate(p: Profile) {
+  ui.draft = { ...clone(p), id: uid(), name: p.name + ' 副本', last: 0, secretRef: '' }
+}
+function star(p: Profile) {
+  p.favorite = !p.favorite
+  saveLater()
+}
+async function remove(items: Profile[], permanent = false) {
+  if (!items.length) return
+  if (
+    !(await confirm(
+      permanent ? '永久删除连接？' : '将连接移至回收站？',
+      items
+        .map((p) => p.name)
+        .slice(0, 8)
+        .join('、') + (items.length > 8 ? ' 等 ' + items.length + ' 项' : ''),
+      permanent ? '永久删除' : '移入回收站',
+      true,
+    ))
+  )
+    return
+  if (permanent) db.profiles = db.profiles.filter((p) => !items.some((x) => x.id === p.id))
+  else items.forEach((p) => (p.deleted = Date.now()))
+  selected.value = []
+  await save()
+}
+function restore(items: Profile[]) {
+  items.forEach((p) => (p.deleted = 0))
+  selected.value = []
+  saveLater()
+}
+function exportMenu(e: MouseEvent) {
+  menu(e, [
+    {
+      name: '导出选中到 FinalShell…',
+      disabled: !checked.value.length || group.value === 'trash',
+      run: () => exportSSH(checked.value),
+    },
+    {
+      name: '导出全部到 FinalShell…',
+      disabled: !profiles.value.length,
+      run: () => exportSSH(profiles.value),
+    },
+    null,
+    { name: 'BQShell 备份与同步…', run: () => (ui.importing = true) },
+  ])
+}
+async function exportSSH(list: Profile[]) {
+  const items = list.filter(
+    (p) => p.protocol === 'ssh' && !p.proxyId && !p.jumpId && p.auth !== 'agent' && !p.deleted,
+  )
+  if (!items.length) return fail('请选择使用密码、私钥或交互认证的直连 SSH 配置')
+  const note =
+    '每个连接生成一个明文 JSON，包含主机、端口、用户名、备注和终端设置，不含密码、密钥、分组、启动命令或隧道。请检查备注中的敏感信息。'
+  const skipped = list.length - items.length
+  if (
+    !(await confirm(
+      '导出 ' + items.length + ' 个直连 SSH 配置？',
+      note + (skipped ? '\n\n跳过 ' + skipped + ' 个不兼容的连接（代理、跳板、Agent 或其他协议）。' : ''),
+      '选择目录',
+    ))
+  )
+    return
+  const [path] = await pick({ directory: true, title: '选择保存位置，将创建独立的 BQShell-SSH 子目录' })
+  if (!path) return
+  await save()
+  const dir = await api<string>('export.finalshell', { path, ids: items.map((p) => p.id) })
+  if (await confirm('已导出 ' + items.length + ' 个连接', dir, '在访达中显示')) await reveal(dir)
+}
+function actions(e: MouseEvent, p: Profile) {
+  if (p.deleted)
+    return menu(e, [
+      { name: '恢复', run: () => restore([p]) },
+      { name: '永久删除', run: () => remove([p], true), danger: true },
+    ])
+  menu(e, [
+    { name: '连接', run: () => connect(p) },
+    { name: '在 SFTP 中打开', run: () => connect(fileOnlyProfile(p)), disabled: p.protocol !== 'ssh' },
+    null,
+    { name: '编辑连接', run: () => (ui.draft = clone(p)) },
+    { name: '创建副本', run: () => duplicate(p) },
+    { name: p.favorite ? '取消收藏' : '加入收藏', run: () => star(p) },
+    null,
+    { name: '移入回收站', run: () => remove([p]), danger: true },
+  ])
+}
+async function folder(old = '', parent = '') {
+  const name = await ask(
+    old ? '重命名分组' : '新建分组',
+    parent ? '父分组 · ' + parent : '',
+    old.split('/').at(-1) || '',
+  )
+  if (name === null) return
+  if (!validName(name.trim())) return fail('请输入有效名称，不能含有斜杠')
+  const path = (parent ? parent + '/' : '') + name.trim()
+  if (db.folders.includes(path)) return fail('该分组已存在')
+  if (old) {
+    const replace = (f: string) => (f === old || f.startsWith(old + '/') ? path + f.slice(old.length) : f)
+    db.folders = db.folders.map(replace)
+    db.profiles.forEach((p) => (p.folder = replace(p.folder)))
+  } else db.folders.push(path)
+  if (!props.compact) group.value = '/' + path
+  saveLater()
+}
+function editFolder(e: MouseEvent, f: string) {
+  menu(e, [
+    { name: '新建连接', run: () => add(f) },
+    { name: '新建子分组', run: () => folder('', f) },
+    { name: '重命名分组', run: () => folder(f, f.split('/').slice(0, -1).join('/')) },
+    null,
+    {
+      name: '解散分组',
+      danger: true,
+      run: async () => {
+        if (
+          !(await confirm(
+            '解散「' + f + '」及子分组？',
+            '这些分组下的连接将保留在未分组列表中。',
+            '解散',
+            true,
+          ))
+        )
+          return
+        const includes = (v: string) => v === f || v.startsWith(f + '/')
+        db.folders = db.folders.filter((n) => !includes(n))
+        db.profiles.forEach((p) => {
+          if (includes(p.folder)) p.folder = ''
+        })
+        group.value = '*'
+        saveLater()
+      },
+    },
+  ])
+}
+async function multiConnect() {
+  const items = checked.value
+  if (
+    items.length > 1 &&
+    !(await confirm('打开 ' + items.length + ' 个连接？', items.map((p) => p.name).join('、'), '连接'))
+  )
+    return
+  for (const p of items) void connect(p)
+}
+function move(target: string) {
+  checked.value.forEach((p) => (p.folder = target))
+  selected.value = []
+  saveLater()
+}
+function toggle(f: string) {
+  collapse.value = collapse.value.includes(f) ? collapse.value.filter((v) => v !== f) : [...collapse.value, f]
+}
+</script>
+<template>
+  <div v-if="compact" class="stack compact-tree">
+    <div class="row">
+      <div class="inline-field grow"><Search /><input v-model="search" placeholder="搜索连接" /></div>
+      <button class="icon" @click="folder()" title="新建分组"><FolderPlus /></button>
+      <button class="icon" @click="add()" title="新建连接"><Plus /></button>
+    </div>
+    <div class="grow scroll">
+      <button class="tree-item" @click="connect(fresh('local'))"><Monitor />本地终端</button>
+      <template v-for="f in [...treeFolders, '']" :key="f">
+        <button
+          v-if="f"
+          class="tree-item muted"
+          :style="{ paddingLeft: (f.split('/').length - 1) * 10 + 'px' }"
+          @click="toggle(f)"
+          @contextmenu="editFolder($event, f)"
+        >
+          <ChevronRight v-if="collapse.includes(f)" /><ChevronDown v-else /><Folder class="blue" /><span
+            class="ellipsis"
+            >{{ f.split('/').at(-1) }}</span
+          >
+        </button>
+        <template v-if="!collapse.includes(f) || search">
+          <button
+            class="tree-item"
+            v-for="p in all.filter((x) => x.folder === f)"
+            :key="p.id"
+            :title="p.name + ' · ' + p.host"
+            :style="{ paddingLeft: f ? 12 + 10 * f.split('/').length + 'px' : '6px' }"
+            @click="connect(p)"
+            @contextmenu="actions($event, p)"
+          >
+            <Server /><span class="ellipsis grow">{{ p.name }}</span
+            ><Star v-if="p.favorite" class="starred" />
+          </button>
+        </template>
+      </template>
+      <div class="empty mini" v-if="!all.length">{{ search ? '没有匹配的连接' : '还没有保存的连接' }}</div>
+    </div>
+    <button @click="ui.manager = true">管理连接</button>
+  </div>
+  <Modal v-else title="连接管理器" :width="945" @close="ui.manager = false">
+    <template #icon><Network /></template>
+    <div class="split-dialog manager">
+      <nav class="rail">
+        <div class="row">
+          <b class="small grow">连接分组</b
+          ><button class="icon" title="新建分组" @click="folder()"><FolderPlus /></button>
+        </div>
+        <button
+          v-for="g in groups"
+          :key="g.id"
+          :class="{ chosen: group === g.id }"
+          @click="
+            () => {
+              group = g.id
+              selected = []
+            }
+          "
+          @contextmenu.prevent="g.id.startsWith('/') && editFolder($event, g.id.slice(1))"
+          :style="{
+            paddingLeft: (g.id.startsWith('/') ? 10 + (g.id.split('/').length - 2) * 12 : 10) + 'px',
+          }"
+        >
+          <component :is="g.icon" /><span class="ellipsis grow" :title="g.id">{{ g.name }}</span>
+          <MoreHorizontal v-if="g.id.startsWith('/')" @click.stop="editFolder($event, g.id.slice(1))" /><small
+            v-else
+            >{{ g.count }}</small
+          >
+        </button>
+      </nav>
+      <div class="stack flex-pane" style="gap: 0">
+        <div class="toolbar">
+          <button class="primary" @click="add(group.startsWith('/') ? group.slice(1) : '')">
+            <Plus />新建连接
+          </button>
+          <button @click="ui.importing = true"><ArrowUpFromLine />导入</button>
+          <button @click="exportMenu">导出<ChevronDown /></button>
+          <span class="grow" />
+          <select v-model="field">
+            <option value="">全部</option>
+            <option v-for="(n, id) in fields" :key="id" :value="id">{{ n }}</option>
+          </select>
+          <div class="inline-field" style="width: 196px">
+            <Search /><input
+              autofocus
+              v-model="search"
+              placeholder="搜索连接"
+              @keydown.enter="all[0] && !all[0].deleted && connect(all[0])"
+            />
+          </div>
+        </div>
+        <div class="scroll grow">
+          <table class="data-table profiles">
+            <thead>
+              <tr>
+                <th style="width: 38px">
+                  <input
+                    type="checkbox"
+                    :checked="!!all.length && checked.length === all.length"
+                    @change="selected = checked.length === all.length ? [] : all.map((x) => x.id)"
+                  />
+                </th>
+                <th>名称</th>
+                <th style="width: 27%">主机</th>
+                <th style="width: 16%">用户名</th>
+                <th style="width: 88px">协议</th>
+                <th style="width: 86px"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="p in all"
+                :key="p.id"
+                :class="{ selected: selected.includes(p.id) }"
+                @click="selected = [p.id]"
+                @dblclick="!p.deleted && connect(p)"
+                @contextmenu="actions($event, p)"
+              >
+                <td @click.stop><input type="checkbox" v-model="selected" :value="p.id" /></td>
+                <td :title="p.note || p.name">
+                  <div class="row">
+                    <Star v-if="p.favorite" class="starred" /><span class="ellipsis">{{ p.name }}</span>
+                  </div>
+                  <small class="ellipsis">{{ p.note || p.folder || date(p.last) }}</small>
+                </td>
+                <td :title="p.host || p.device">
+                  {{ p.host || p.device || '本机' }}{{ p.host ? ':' + p.port : '' }}
+                </td>
+                <td>{{ p.user || '—' }}</td>
+                <td>{{ protocols[p.protocol] }}</td>
+                <td>
+                  <div class="row tight">
+                    <button class="icon" v-if="!p.deleted" @click.stop="ui.draft = clone(p)" title="编辑">
+                      <Pencil />
+                    </button>
+                    <button v-else class="icon" @click.stop="restore([p])" title="恢复"><Undo2 /></button>
+                    <button class="icon" @click.stop="actions($event, p)" title="更多">
+                      <MoreHorizontal />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="empty" v-if="!all.length">
+            <Folder /><b>{{ search ? '没有匹配的连接' : group === 'trash' ? '回收站为空' : '还没有连接' }}</b>
+            <span v-if="!search && group !== 'trash'">新建连接，或从 FinalShell 导入</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <template #footer>
+      <label class="check"
+        ><input type="checkbox" v-model="db.settings.closeManager" @change="saveLater" />连接后关闭窗口</label
+      >
+      <span class="muted grow">{{ all.length }} 个连接 · 已选 {{ checked.length }}</span>
+      <template v-if="checked.length">
+        <button class="danger" @click="remove(checked, group === 'trash')">
+          <Trash2 />{{ group === 'trash' ? '永久删除' : '移入回收站' }}
+        </button>
+        <button v-if="group === 'trash'" @click="restore(checked)"><Undo2 />恢复</button>
+        <template v-else>
+          <select :value="'*'" @change="move(($event.target as HTMLSelectElement).value)">
+            <option value="*" disabled>移动到…</option>
+            <option value="">未分组</option>
+            <option v-for="f in folders" :key="f">{{ f }}</option>
+          </select>
+          <button v-if="checked.length === 1" @click="duplicate(checked[0])"><Copy />复制</button>
+          <button class="primary" @click="multiConnect">
+            连接{{ checked.length > 1 ? ' (' + checked.length + ')' : '' }}
+          </button>
+        </template>
+      </template>
+      <button v-else @click="ui.manager = false">关闭</button>
+    </template>
+  </Modal>
+</template>
