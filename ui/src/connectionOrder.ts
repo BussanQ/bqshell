@@ -71,6 +71,14 @@ function dragRows<T>(canMove: (from: T, to: T) => boolean, move: (from: T, to: T
     source = undefined
     target.value = undefined
   }
+  function mark(event: DragEvent, row: T) {
+    if (source === undefined || source === row || !canMove(source, row)) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    after.value = event.clientY >= rect.top + rect.height / 2
+    target.value = row
+  }
   return (row: T) => ({
     draggable: true,
     'data-drop': target.value === row ? (after.value ? 'after' : 'before') : undefined,
@@ -80,14 +88,9 @@ function dragRows<T>(canMove: (from: T, to: T) => boolean, move: (from: T, to: T
       event.dataTransfer.effectAllowed = 'move'
       event.dataTransfer.setData(dragType, 'move')
     },
-    onDragover(event: DragEvent) {
-      if (source === undefined || source === row || !canMove(source, row)) return
-      event.preventDefault()
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-      after.value = event.clientY >= rect.top + rect.height / 2
-      target.value = row
-    },
+    // WebKit may receive a quick release before the first dragover on this row.
+    onDragenter: (event: DragEvent) => mark(event, row),
+    onDragover: (event: DragEvent) => mark(event, row),
     onDragleave(event: DragEvent) {
       if ((event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) return
       if (target.value === row) target.value = undefined

@@ -114,10 +114,14 @@
 .compact-tree .tree-item {
   display: flex;
   font-size: 12.5px;
-  min-height: 30px;
-  margin: 0 0 2px;
+  min-height: 32px;
+  margin: 0;
   padding: 6px;
   gap: 6px;
+}
+/* Keep each virtual row a single drop target, including its icon and label. */
+.compact-tree .tree-item[draggable='true'] > * {
+  pointer-events: none;
 }
 .monitor {
   padding: 0 16px;
