@@ -28,6 +28,7 @@ import {
   ui,
 } from '../state'
 import type { Tab } from '../types'
+import { onModifierTap } from '../shortcuts'
 import { background as bg, terminalFont } from '../state'
 const props = defineProps<{ tab: Tab; visible: boolean }>()
 const tab = props.tab
@@ -296,10 +297,11 @@ function middle(e: MouseEvent) {
     mouse(e, opts.value.middleClick)
   }
 }
-let modifier = ''
 function customKeys(e: KeyboardEvent) {
   if (e.type === 'keydown') {
-    modifier = e.key === 'Alt' || e.key === 'Control' ? e.key : ''
+    if (e.key === 'Alt' || e.key === 'Control') {
+      onModifierTap(e, () => signal(e.key === 'Alt' ? 'history' : 'command', tab.id))
+    }
     if (e.metaKey) {
       if (e.key === 'c' && term.hasSelection()) {
         e.preventDefault()
@@ -322,10 +324,6 @@ function customKeys(e: KeyboardEvent) {
       void reconnect(tab)
       return false
     }
-  } else if (e.type === 'keyup' && e.key === modifier) {
-    if (modifier === 'Control') signal('command', tab.id)
-    else if (modifier === 'Alt') signal('history', tab.id)
-    modifier = ''
   }
   return true
 }

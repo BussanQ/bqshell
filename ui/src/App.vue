@@ -20,7 +20,8 @@ import {
   X,
 } from '@lucide/vue'
 import { api, basename, clone, on } from './bridge'
-import { actionNames, readable, shortcut } from './palettes'
+import { actionNames, readable } from './palettes'
+import { shortcut, tabShortcut } from './shortcuts'
 import {
   active,
   ask,
@@ -220,7 +221,7 @@ function key(e: KeyboardEvent) {
     return
   }
   if (modal.value || document.querySelector('.veil')) return
-  if ((e.metaKey || e.altKey) && /^Digit[1-9]$/.test(e.code)) {
+  if (tabShortcut(e)) {
     e.preventDefault()
     e.stopPropagation()
     const tab = tabs[Number(e.code.at(-1)) - 1]
@@ -235,7 +236,9 @@ function key(e: KeyboardEvent) {
     e.stopPropagation()
     return
   }
-  const name = Object.keys(shortcuts.value).find((k) => shortcuts.value[k] === shortcut(e))
+  if (!e.metaKey && !e.altKey && !(e.ctrlKey && e.shiftKey)) return
+  const binding = shortcut(e)
+  const name = Object.keys(shortcuts.value).find((k) => binding.matches(shortcuts.value[k]))
   if (name) {
     e.preventDefault()
     e.stopPropagation()
@@ -514,7 +517,7 @@ onUnmounted(() => {
         </p>
         <h3>终端与命令输入</h3>
         <p>
-          单按 Ctrl 在终端与命令框间切换，Alt 调出历史。命令框中 Tab 补全路径，Shift + Enter 换行。⌘ +
+          单按 Ctrl 在终端与命令框间切换，单按 Alt（⌥）调出历史。命令框中 Tab 补全路径，Shift + Enter 换行。⌘ +
           数字切换标签，⌘ + / − 调整终端字号。
         </p>
         <div class="shortcut-list">

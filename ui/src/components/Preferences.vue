@@ -20,7 +20,8 @@ import {
   Trash2,
 } from '@lucide/vue'
 import { api, clone, copy, pick, reveal, savePath, uid } from '../bridge'
-import { actionNames, defaultShortcuts, encodings, keySeq, readable, shortcut } from '../palettes'
+import { actionNames, defaultShortcuts, encodings, keySeq, readable } from '../palettes'
+import { shortcut, tabShortcut } from '../shortcuts'
 import { confirm, db, fail, info, palette, palettes, profiles, save, saveLater, toast, ui } from '../state'
 import type { Host, Key, ProxyDef, Theme, Library } from '../types'
 import { terminalFont, background } from '../state'
@@ -253,8 +254,9 @@ function capture(e: KeyboardEvent, k: string) {
   e.preventDefault()
   e.stopPropagation()
   if (['Alt', 'Control', 'Shift', 'Meta'].includes(e.key)) return
-  if (!e.metaKey && !(e.ctrlKey && e.shiftKey)) return fail('请选择含 ⌘ 或 Ctrl + Shift 的组合')
-  const v = shortcut(e)
+  if (!e.metaKey && !e.altKey && !(e.ctrlKey && e.shiftKey))
+    return fail('请选择含 ⌘、Alt（⌥）或 Ctrl + Shift 的组合')
+  const { value, matches } = shortcut(e)
   if (
     [
       'Meta+q',
@@ -270,12 +272,13 @@ function capture(e: KeyboardEvent, k: string) {
       'Meta+=',
       'Meta+-',
       'Meta+Shift++',
-    ].includes(v) ||
-    (e.metaKey && /^Digit/.test(e.code)) ||
-    Object.entries(s.value.shortcuts).some(([name, b]) => name !== k && v === b)
+    ].includes(value) ||
+    tabShortcut(e) ||
+    (e.metaKey && e.code === 'Digit0') ||
+    Object.entries(s.value.shortcuts).some(([name, b]) => name !== k && matches(b))
   )
     return fail('此组合已被占用')
-  s.value.shortcuts[k] = v
+  s.value.shortcuts[k] = value
   capturing.value = ''
   change()
 }
@@ -574,7 +577,7 @@ onMounted(async () => {
               恢复默认
             </button>
           </div>
-          <p class="muted">单击右侧按键后，按下包含 ⌘ 或 Ctrl + Shift 的组合键。</p>
+          <p class="muted">单击右侧按键后，按下包含 ⌘、Alt（⌥）或 Ctrl + Shift 的组合键。</p>
           <div class="item-row" v-for="(name, id) in actionNames" :key="id">
             <span class="grow">{{ name }}</span>
             <button @click="startCapture($event, id)" @blur="capturing = ''" @keydown="capture($event, id)">

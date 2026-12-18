@@ -107,20 +107,10 @@ export const actionNames: Record<string, string> = {
   commands: '快捷命令',
   settings: '设置',
 }
-export function shortcut(e: KeyboardEvent) {
-  return [
-    e.metaKey ? 'Meta' : '',
-    e.ctrlKey ? 'Control' : '',
-    e.altKey ? 'Alt' : '',
-    e.shiftKey ? 'Shift' : '',
-    e.key.length === 1 ? e.key.toLowerCase() : e.key,
-  ]
-    .filter(Boolean)
-    .join('+')
-}
 export const readable = (s: string) =>
   s
-    ?.replace('Meta+', '⌘ ')
+    ?.replace(/\+ $/, '+空格')
+    .replace('Meta+', '⌘ ')
     .replace('Control+', '⌃ ')
     .replace('Shift+', '⇧ ')
     .replace('Alt+', '⌥ ')

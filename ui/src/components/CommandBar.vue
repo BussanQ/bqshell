@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, History, ListChecks, Send, Settings2, TerminalSquare, X } from '@lucide/vue'
 import { cacheDirectory, listDirectory } from '../directories'
 import { sshEndpoint } from '../bridge'
+import { onModifierTap } from '../shortcuts'
 import {
   addHistory,
   confirm,
@@ -235,17 +236,21 @@ async function complete() {
     if (request === completionRequest) fail(e)
   }
 }
-let ctrl = false
 function key(e: KeyboardEvent) {
-  ctrl = e.key === 'Control'
   if (e.isComposing) return
   if (e.key === 'Escape') {
     show.value ? (show.value = '') : hide()
     return
   }
+  if (e.key === 'Control') {
+    onModifierTap(e, hide)
+    return
+  }
   if (e.key === 'Alt') {
-    show.value = show.value === 'history' ? '' : 'history'
-    pos.value = 0
+    onModifierTap(e, () => {
+      show.value = show.value === 'history' ? '' : 'history'
+      pos.value = 0
+    })
     return
   }
   if (e.key === 'Tab') {
@@ -293,7 +298,6 @@ onUnmounted(() => ['command', 'history', 'fill'].forEach((name) => events.remove
           }
         "
         @keydown="key"
-        @keyup.control="ctrl && hide()"
         @blur="show !== 'targets' && (show = '')"
       />
       <div
