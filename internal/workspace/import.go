@@ -19,9 +19,9 @@ import (
 	"bqshell/internal/transport"
 )
 
-// Decode only non-secret fields from an explicitly selected FinalShell export.
+// Decode only non-secret fields from explicitly selected connection files.
 // Unknown connection types, deleted records, and symlinks are never followed.
-type legacyRecord struct {
+type connectionRecord struct {
 	Name        string
 	ID          string
 	Parent      string `json:"parent_id"`
@@ -115,15 +115,15 @@ func (p *Preview) readConfiguration(path string) map[string]string {
 	return ids
 }
 
-func PreviewFinalShell(root string) (Preview, error) {
+func PreviewConnections(root string) (Preview, error) {
 	p := Preview{Data: Empty(), Warnings: []string{}}
 	if !filepath.IsAbs(root) {
-		return p, errors.New("请选择 FinalShell 目录、conn 目录或导出的连接文件")
+		return p, errors.New("请选择配置目录、conn 目录或连接文件")
 	}
 	var single os.DirEntry
 	if st, err := os.Lstat(root); err == nil && st.Mode().IsRegular() {
 		if !strings.HasSuffix(st.Name(), "_connect_config.json") {
-			return p, errors.New("请选择 FinalShell 导出的 *_connect_config.json 文件")
+			return p, errors.New("请选择 *_connect_config.json 连接文件")
 		}
 		single = fs.FileInfoToDirEntry(st)
 		root = filepath.Dir(root)
@@ -169,7 +169,7 @@ func PreviewFinalShell(root string) (Preview, error) {
 					continue
 				}
 				b, err := Read(meta, 1<<20)
-				var f legacyRecord
+				var f connectionRecord
 				if err != nil || json.Unmarshal(b, &f) != nil || f.Deleted != 0 || f.Name == "" {
 					p.Skipped++
 					continue
@@ -181,7 +181,7 @@ func PreviewFinalShell(root string) (Preview, error) {
 				}
 			} else if e.Type().IsRegular() && strings.HasSuffix(e.Name(), "_connect_config.json") {
 				b, err := Read(path, 2<<20)
-				var v legacyRecord
+				var v connectionRecord
 				if err != nil || json.Unmarshal(b, &v) != nil || v.Deleted != 0 || v.Kind != 100 || v.Host == "" || v.Port < 1 || v.Port > 65535 {
 					p.Skipped++
 					continue
@@ -225,7 +225,7 @@ func PreviewFinalShell(root string) (Preview, error) {
 		if len(p.Warnings) > 0 {
 			return p, errors.New(p.Warnings[0])
 		}
-		return p, errors.New("没有找到可导入的 FinalShell 连接、分组、代理或快捷命令")
+		return p, errors.New("没有找到可导入的连接、分组、代理或快捷命令")
 	}
 	return p, nil
 }

@@ -93,7 +93,7 @@ func TestImportExecDefault(t *testing.T) {
 		if err := os.WriteFile(path, []byte(record), 0600); err != nil {
 			t.Fatal(err)
 		}
-		p, err := PreviewFinalShell(path)
+		p, err := PreviewConnections(path)
 		if err != nil || len(p.Data.Profiles) != 1 || p.Data.Profiles[0].NoExec != wantNoExec {
 			t.Fatal(record, p, err)
 		}
@@ -114,7 +114,7 @@ func TestImportFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, err := PreviewFinalShell(dir)
+	p, err := PreviewConnections(dir)
 	if err != nil || len(p.Data.Profiles) != 1 || p.Skipped != 1 {
 		t.Fatal(p, err)
 	}
@@ -124,12 +124,12 @@ func TestImportFolders(t *testing.T) {
 	}
 }
 
-func TestIsolatedReference(t *testing.T) {
+func TestImportSample(t *testing.T) {
 	root := os.Getenv("BQ_TEST_SAMPLE")
 	if root == "" {
-		t.Skip("requires synthetic fixture created in the isolated app")
+		t.Skip("requires a synthetic connection fixture")
 	}
-	p, err := PreviewFinalShell(root)
+	p, err := PreviewConnections(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestImportCommandGroups(t *testing.T) {
 		roots = append(roots, real)
 	}
 	for _, root := range roots {
-		p, err := PreviewFinalShell(root)
+		p, err := PreviewConnections(root)
 		if err != nil || len(p.Data.Commands) != 1 || len(p.Data.CommandGroups) != 2 {
 			t.Fatal("unexpected groups", err)
 		}

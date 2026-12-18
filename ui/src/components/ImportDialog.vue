@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { ArrowUpFromLine, Archive, Cloud, FolderOpen, LockKeyhole } from '@lucide/vue'
 import Modal from './Modal.vue'
 import { api, pick, savePath, clone } from '../bridge'
-import { db, save, toast, ui, info, normalize, tabs, current, ssh, confirm } from '../state'
+import { db, save, toast, ui, normalize, tabs, current, ssh, confirm } from '../state'
 import type { Preview, Profile, ProxyDef, Snippet } from '../types'
 const preview = ref<Preview | null>(null),
   path = ref(''),
@@ -146,8 +146,7 @@ async function load(backup = false) {
       : {
           directory: true,
           files: true,
-          title: '选择 FinalShell、conn 目录或导出的连接文件',
-          path: info.home + '/Library',
+          title: '选择配置目录或连接文件',
         },
   )
   if (!file) return
@@ -309,12 +308,12 @@ async function apply() {
       <template v-else>
         <h3>导入连接</h3>
         <div class="row">
-          <button :disabled="busy" @click="load(false)"><FolderOpen />选择 FinalShell 目录或文件</button
+          <button :disabled="busy" @click="load(false)"><FolderOpen />选择配置目录或连接文件</button
           ><button :disabled="busy" @click="load(true)"><Archive />读取 BQShell 备份</button>
         </div>
         <p class="muted selectable">
-          FinalShell 通常保存在 ~/Library/FinalShell。可迁移 SSH
-          连接、分组、代理和快捷命令。密码、私钥及参数历史不会迁移，导入的隧道默认停用。
+          支持导入配置目录或单个 *_connect_config.json 文件，可迁移 SSH 连接、分组、代理和快捷命令。
+          密码、私钥及参数历史不会迁移，导入的隧道默认停用。
         </p>
       </template>
       <template v-if="preview">

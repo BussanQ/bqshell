@@ -71,9 +71,9 @@ func (e *Engine) Call(method string, body json.RawMessage) (any, error) {
 		}
 		return refs, nil
 	case "import":
-		return workspace.PreviewFinalShell(r.Path)
-	case "export.finalshell":
-		return e.store.ExportFinalShell(r.Path, r.IDs)
+		return workspace.PreviewConnections(r.Path)
+	case "export.ssh":
+		return e.store.ExportSSH(r.Path, r.IDs)
 	case "backup.read":
 		return workspace.OpenBackup(r.Path, r.Password)
 	case "backup.write":

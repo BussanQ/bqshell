@@ -193,12 +193,12 @@ function restore(items: Profile[]) {
 function exportMenu(e: MouseEvent) {
   menu(e, [
     {
-      name: '导出选中到 FinalShell…',
+      name: '导出选中的 SSH 配置…',
       disabled: !checked.value.length || group.value === 'trash',
       run: () => exportSSH(checked.value),
     },
     {
-      name: '导出全部到 FinalShell…',
+      name: '导出全部 SSH 配置…',
       disabled: !profiles.value.length,
       run: () => exportSSH(profiles.value),
     },
@@ -225,7 +225,7 @@ async function exportSSH(list: Profile[]) {
   const [path] = await pick({ directory: true, title: '选择保存位置，将创建独立的 BQShell-SSH 子目录' })
   if (!path) return
   await save()
-  const dir = await api<string>('export.finalshell', { path, ids: items.map((p) => p.id) })
+  const dir = await api<string>('export.ssh', { path, ids: items.map((p) => p.id) })
   if (await confirm('已导出 ' + items.length + ' 个连接', dir, '在访达中显示')) await reveal(dir)
 }
 function actions(e: MouseEvent, p: Profile) {
@@ -472,7 +472,7 @@ function move(target: string) {
           </div>
           <div class="empty" v-if="!all.length">
             <Folder /><b>{{ search ? '没有匹配的连接' : group === 'trash' ? '回收站为空' : '还没有连接' }}</b>
-            <span v-if="!search && group !== 'trash'">新建连接，或从 FinalShell 导入</span>
+            <span v-if="!search && group !== 'trash'">新建连接，或导入已有配置</span>
           </div>
         </div>
       </div>

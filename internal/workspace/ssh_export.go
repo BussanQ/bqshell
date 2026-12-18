@@ -12,10 +12,9 @@ import (
 	"unicode"
 )
 
-// ExportFinalShell creates flat, portable SSH records. The legacy importer
-// expects one file per host. Never serialize our Profile or copy old records
-// wholesale: neither key paths nor automatically executed actions may travel.
-func (s *Store) ExportFinalShell(dir string, ids []string) (string, error) {
+// ExportSSH writes one JSON file per host. Only export the fields needed
+// for a direct connection, excluding key paths and automatic actions.
+func (s *Store) ExportSSH(dir string, ids []string) (string, error) {
 	if len(ids) == 0 || !filepath.IsAbs(dir) {
 		return "", errors.New("请选择要导出的 SSH 连接和目录")
 	}
@@ -41,7 +40,7 @@ func (s *Store) ExportFinalShell(dir string, ids []string) (string, error) {
 			return "", errors.New("仅支持导出已保存的直连 SSH 连接")
 		}
 		delete(lookup, id)
-		content, err := legacyJSON(p)
+		content, err := sshConfigJSON(p)
 		if err != nil {
 			return "", err
 		}
@@ -63,10 +62,10 @@ func (s *Store) ExportFinalShell(dir string, ids []string) (string, error) {
 	return out, nil
 }
 
-func legacyJSON(p Profile) ([]byte, error) {
+func sshConfigJSON(p Profile) ([]byte, error) {
 	auth := map[string]int{"": 1, "password": 1, "key": 2, "interactive": 3}[p.Auth]
 	if auth == 0 {
-		return nil, fmt.Errorf("%s 使用的认证方式无法导出到 FinalShell", p.Name)
+		return nil, fmt.Errorf("%s 使用的认证方式不支持导出为 SSH 配置", p.Name)
 	}
 	keys := map[string]int{"vt": 0, "del": 1, "bs": 2}
 	if p.Encoding == "" {
