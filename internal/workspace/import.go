@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"archive/zip"
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
@@ -268,16 +267,13 @@ func Themes(path string) ([]Theme, error) {
 		defer f.Close()
 		read(path, f)
 	} else {
-		if strings.HasSuffix(path, ".app") {
-			path = filepath.Join(path, "Contents", "app", "finalshell.jar")
-		}
-		z, err := zip.OpenReader(path)
+		z, err := openResourceArchive(path)
 		if err != nil {
 			return nil, err
 		}
 		defer z.Close()
 		for _, f := range z.File {
-			if strings.HasPrefix(f.Name, "resources/theme/") && strings.HasSuffix(f.Name, ".json") && f.UncompressedSize64 <= 64<<10 {
+			if isThemeFile(f) {
 				r, err := f.Open()
 				if err != nil {
 					continue
@@ -291,7 +287,7 @@ func Themes(path string) ([]Theme, error) {
 		}
 	}
 	if len(themes) == 0 {
-		return nil, errors.New("未找到有效的 FinalShell 配色 JSON 文件")
+		return nil, errors.New("未找到有效的配色 JSON 文件")
 	}
 	return themes, nil
 }

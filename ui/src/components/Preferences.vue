@@ -114,8 +114,7 @@ async function choose(field: 'image' | 'download') {
 }
 async function loadThemes() {
   const [path] = await pick({
-    title: '选择 FinalShell.app、finalshell.jar 或配色 JSON',
-    path: '/Applications',
+    title: '选择配色 JSON、资源 JAR 或应用包',
   })
   if (!path) return
   const list = await api<Theme[]>('themes', { path })
@@ -380,7 +379,7 @@ onMounted(async () => {
           <div class="fields-row">
             <label class="field"
               >英文字体<select v-model="s.font">
-                <optgroup v-if="s.library.fonts.length" label="本机 FinalShell 字体">
+                <optgroup v-if="s.library.fonts.length" label="本机资源库字体">
                   <option v-for="f in s.library.fonts" :key="f">{{ f }}</option>
                 </optgroup>
                 <option v-for="f in fontOptions" :key="f">{{ f }}</option>
@@ -459,12 +458,12 @@ onMounted(async () => {
         <template v-if="ui.preferences === 'themes'">
           <div class="row">
             <h3 class="grow">终端配色 · {{ palettes.length }}</h3>
-            <button @click="loadThemes"><ArrowUpFromLine />读取 FinalShell 配色与资源</button>
+            <button @click="loadThemes"><ArrowUpFromLine />读取配色与资源</button>
           </div>
           <div class="row" v-if="s.library.path">
             <small class="ellipsis grow" :title="s.library.path"
               >已关联 {{ s.library.fonts.length }} 款字体和
-              {{ s.library.images.length }} 张背景，使用时从本机原应用读取</small
+              {{ s.library.images.length }} 张背景，使用时从本机资源库读取</small
             ><button class="text-btn" @click="unlink">解除关联</button>
           </div>
           <div

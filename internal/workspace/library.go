@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -18,14 +19,43 @@ type Library struct {
 	Images []string `json:"images"`
 }
 
-func openLibrary(source string) (*zip.ReadCloser, error) {
-	if strings.HasSuffix(source, ".app") {
-		source = filepath.Join(source, "Contents", "app", "finalshell.jar")
+func isThemeFile(f *zip.File) bool {
+	return strings.HasPrefix(f.Name, "resources/theme/") && strings.HasSuffix(f.Name, ".json") &&
+		f.Mode().IsRegular() && f.UncompressedSize64 <= 64<<10
+}
+
+// Keep the selected bundle path in the workspace. Resolve its resource
+// archive by content so renaming the app or its JAR does not break imports.
+func openResourceArchive(source string) (*zip.ReadCloser, error) {
+	if !strings.HasSuffix(source, ".app") {
+		return zip.OpenReader(source)
 	}
-	if !filepath.IsAbs(source) || !strings.HasSuffix(source, ".jar") {
+	dir := filepath.Join(source, "Contents", "app")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || !strings.EqualFold(filepath.Ext(entry.Name()), ".jar") {
+			continue
+		}
+		z, err := zip.OpenReader(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		if slices.ContainsFunc(z.File, isThemeFile) {
+			return z, nil
+		}
+		z.Close()
+	}
+	return nil, errors.New("应用包中未找到包含配色的资源文件，请直接选择 JAR 或配色 JSON")
+}
+
+func openLibrary(source string) (*zip.ReadCloser, error) {
+	if !filepath.IsAbs(source) || (filepath.Ext(source) != ".app" && filepath.Ext(source) != ".jar") {
 		return nil, fs.ErrInvalid
 	}
-	return zip.OpenReader(source)
+	return openResourceArchive(source)
 }
 
 // Users may link their local app as an optional resource library. Only names

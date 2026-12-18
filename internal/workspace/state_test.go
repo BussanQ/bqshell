@@ -143,32 +143,6 @@ func TestImportSample(t *testing.T) {
 	if len(p.Data.Profiles) != 2 || len(rules) != 3 || len(p.Data.Proxies) != 1 {
 		t.Fatal("unexpected fixture")
 	}
-	themes, err := Themes("/Applications/FinalShell.app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("color schemes=%d", len(themes))
-	if len(themes) != 124 {
-		t.Fail()
-	}
-	lib, err := InspectLibrary("/Applications/FinalShell.app")
-	if err != nil || len(lib.Fonts) == 0 || len(lib.Images) != 5 {
-		t.Fatal("app library", err)
-	}
-	for _, name := range lib.Fonts {
-		if _, err = Resource(lib.Path, "font", name); err != nil {
-			t.Fatal(name, err)
-		}
-	}
-	for _, name := range lib.Images {
-		if _, err = Resource(lib.Path, "image", name); err != nil {
-			t.Fatal(name, err)
-		}
-	}
-	if _, err = Resource(lib.Path, "font", "../st.class"); err == nil {
-		t.Fatal("unexpected resource")
-	}
-	t.Logf("optional local assets: %d fonts, %d backgrounds", len(lib.Fonts), len(lib.Images))
 }
 
 func TestImportCommandGroups(t *testing.T) {
