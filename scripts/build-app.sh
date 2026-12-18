@@ -39,7 +39,13 @@ fi
         cat "$path/LICENSE"
     done < "$work/modules"
 } > "$res/GoLicenses.md"
-bash scripts/sign-app.sh "$app"
+# A stable signing identity keeps Keychain access valid across local rebuilds.
+identity="${BQ_SIGN_IDENTITY:-}"
+if [[ -z "$identity" && -e .git ]]; then
+    identity="$(git config --local --get bqshell.signIdentity)" || [[ $? -eq 1 ]]
+fi
+codesign --force --sign "${identity:--}" --timestamp=none "$app"
+codesign --verify --deep --strict --verbose=2 "$app"
 if [[ -e dist/BQShell.app ]]; then mv dist/BQShell.app "$work/previous.app"; fi
 mv "$app" dist/
 echo "已生成 $PWD/dist/BQShell.app"
