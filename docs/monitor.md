@@ -1,30 +1,5 @@
 # 系统监控、进程与网络
 
-## 核对范围
-
-目标是 `/Applications/FinalShell.app` 4.6.5。REA 6.4.0 读取了应用包清单与版本，Java 字节码由 `javap` 单独检查。隔离环境中的界面截图仅用于确认入口和字段。
-
-| 依据 | 能确认的事实 |
-| --- | --- |
-| REA `ev_be47e383f16bdba9bd2b47a195fcbc77fff86522c3572323e123cf9d89252fa9` | Info.plist 标明版本 4.6.5。 |
-| REA `ev_b6cd4d6ad8e942ef50fcec766598ac86e1c00a00ecc1a5302b1d6b6478ec8471` | 应用清单 `agm_b17b03fe8dbe8d9b8b1f33cf63be292e448d95c4b5f81f01ecfe210ac3c51f2b` 确立了包内文件范围。 |
-| `window.png`，SHA-256 前 12 位 `620242d924a6` | 主界面含系统信息、运行时长、负载、CPU、内存、交换、按进程显示内存与 CPU 的表格、上下行曲线、延迟和磁盘容量。 |
-| `swing-tools.png`，`f4ab2e05fdc0` | 工具区含路由追踪、进程管理、网络监控及速度测试。 |
-| `swing-ssh2.png`，`d72b42b8502a` | SSH 设置中勾选了 Exec Channel，旁边说明关闭后无法监控服务器信息。 |
-| `oshi.hardware.platform.linux.LinuxCentralProcessor` | `getSystemCpuLoadTicks` 偏移 7 和 `getProcessorCpuLoadTicks` 偏移 15 读取路径常量 `/proc/stat`。 |
-| `oshi.hardware.platform.linux.LinuxGlobalMemory.updateMeminfo` | 偏移 17、162、194、275 引用了 `/proc/meminfo`、`MemTotal`、`MemAvailable`、`SwapFree`。 |
-| `com.SL.E` | 偏移 3、6 访问 JVM 堆，15、23、31 获取已用、已提交和上限。这些值描述 Java 进程，不能用来证明服务器内存的计算方式。 |
-
-可在应用的 `Contents/app` 目录复核字节码，目标 JAR 的 SHA-256 为 `0454247139b3355d603b5039f19aca5b2300aa8841108e1e2696272d04cbe3b1`。
-
-```sh
-javap -classpath finalshell.jar -c -p com.SL \
-  oshi.hardware.platform.linux.LinuxCentralProcessor \
-  oshi.hardware.platform.linux.LinuxGlobalMemory
-```
-
-主程序含混淆和反射。上述证据未建立界面与 OSHI 之间的直接调用链。原程序的远端采集命令、刷新间隔、各指标公式、速度测试端点及限额仍未确认。以下说明描述本项目的实现。
-
 ## 使用约定
 
 每个活动会话保留一个 `monitor.New(client)` 实例。SSH 使用已有的连接和当前用户权限，禁用 Exec Channel 时应跳过监控。本机用 `monitor.New(nil)`。采样由调用方触发，模块不常驻轮询，不在服务器安装文件。
@@ -36,7 +11,7 @@ javap -classpath finalshell.jar -c -p com.SL \
 - `Connections(ctx)` 按需查看当前系统已存在的 TCP、UDP 套接字，使用数字地址，不向列出的端点发起连接。macOS 使用 `lsof`，Linux 优先使用 `ss`，其次为 `netstat` 和 `/proc/net`。进程信息可能因权限或数据源限制而缺失，此时 PID 为零。
 - `SpeedTest(ctx)` 由用户触发，经当前 SSH 会话依次上传和下载内容全为零的数据，每个方向 4 MiB。使用 `wc -c` 校验接收量，`dd` 读取 `/dev/zero`，不保存文件。结果为有效载荷速率，计时包含远端命令启动与结束确认。共享带宽、其他会话流量和终端往返延迟都会影响结果。单个会话同时只允许一次测速，最长 90 秒。
 
-采样、连接列表、进程动作各限 8 秒，常规命令输出上限为 2 MiB。取消时关闭独立通道，保留终端连接。部分指标缺失时查看 `warnings`。远程采样针对 Linux，尚未验证远端 macOS、BSD、Windows 或厂商加速网络。
+采样、连接列表、进程动作各限 8 秒，常规命令输出上限为 2 MiB。取消时关闭独立通道，保留终端连接。部分指标缺失时查看 `warnings`。远程采样针对 Linux，尚未验证远端 macOS、BSD 或 Windows。
 
 进程表使用 PID 和父 PID 关系排除此次采集脚本及其子进程，避免短命 `ps` 和 `awk` 自己占据 CPU 排行。此过滤按进程关系进行，保留其他用户正常启动的同名命令。系统工具中的路由追踪从 Mac 对当前 SSH 连接可见的数字地址执行。走代理或跳板时，可见的对端可能是中间节点，并不保证显示完整链路。
 

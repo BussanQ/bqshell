@@ -118,7 +118,7 @@ async function stop(r: Mapping) {
   </div>
   <p class="muted">
     映射在本机 127.0.0.1 监听
-    TCP，可直连或使用自己的代理。无需保持终端会话，退出应用后停止。这里不接入厂商加速网络。
+    TCP，可直连或使用自己的代理。无需保持终端会话，退出应用后停止。
   </p>
   <div v-if="!list.length" class="empty"><Cable />还没有添加端口映射</div>
   <div v-for="r in list" :key="r.id" class="item-row port-mapping">

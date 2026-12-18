@@ -1,38 +1,5 @@
 # 终端与连接
 
-## 原程序证据
-
-分析对象是 `/Applications/FinalShell.app`。基础身份来自 REA 6.4.0 的两份静态证据。
-
-| 证据 | 已观察内容 |
-| --- | --- |
-| `ev_be47e383f16bdba9bd2b47a195fcbc77fff86522c3572323e123cf9d89252fa9` | `Info.plist` 中的程序和版本为 FinalShell 4.6.5 |
-| `ev_b6cd4d6ad8e942ef50fcec766598ac86e1c00a00ecc1a5302b1d6b6478ec8471` | 包清单 `agm_b17b03fe8dbe8d9b8b1f33cf63be292e448d95c4b5f81f01ecfe210ac3c51f2b`，覆盖包内文件身份 |
-
-以下为普通命令行工具对该包 Java 字节码的补充观察。`Contents/app/FinalShell.cfg` 与 JAR 清单均指向入口 `st`。`finalshell.jar` 的 SHA-256 为 `0454247139b3355d603b5039f19aca5b2300aa8841108e1e2696272d04cbe3b1`。可在应用的 `Contents/app` 目录复核。
-
-```sh
-javap -classpath finalshell.jar -c -p st mO dX GU Lg xC Y8 QW ZJ lD
-```
-
-| 路径 | 观察和推断 |
-| --- | --- |
-| `st.main` | 字节码偏移 7 和 13 分别获取反射方法并调用。许多名字和常量经过混淆，无法据此恢复所有功能分支。 |
-| `mO`、`dX` | `mO` 构造器 119–124 创建 ServerSocket。`F(Socket)` 在 79 构造 `dX`。`dX.P(Socket)` 的 603 与 675 两条分支分别构造带凭据和无凭据的 SOCKS5 客户端，718 创建 SocksSocket，907 与 931 取得输入和输出流。1164 与 1204 构造 `GU` 和 `Lg`，两者的 `run` 都在 43 读取和 119 写入。这些操作支持“按代理配置中继字节流”的判断。 |
-| `dX.P` 与 `xC.s` | 另一分支在 895 调用 `xC.s`，其中 6 建立 Socket，337 写入拼接的字节串，随后从响应中查找字符串。仅凭这些操作无法确定所有请求头和认证细节。 |
-| `Y8.T`、`QW`、`ZJ`、`lD` | `Y8.T` 的 190 构造 `QW`。`QW.u(int,int,int,int)` 修改 jtermios 结构并调用其方法。`ZJ.write` 的 259 和 `lD.read` 的 519 分别调用 jtermios 的字节写入和读取路径，支持串行设备处理的判断。 |
-
-本次隔离环境中的 Swing 窗口观察另行补充了界面证据。表中给出截图名和 SHA-256 前 12 位以供区分。窗口内容只验证了选项存在和当时显示的取值。
-
-| 窗口 | 观察 |
-| --- | --- |
-| `swing-ssh2.png` · `d72b42b8502a` | 主机、端口 22、备注、用户名、密码、私钥、智能加速、启用 Exec Channel。 |
-| `swing-terminal.png` · `98d9c4420e24` | 窗口显示 UTF-8，Backspace 与 Delete 有独立按键序列选择。 |
-| `swing-proxy.png` · `a8c88490cb16` | 提供不使用代理、添加、编辑、删除。提示启用代理后智能加速失效。 |
-| `swing-tunnel.png` · `ea64238dd7d4` | 隧道列表包含名称、类型、监听端口、目标地址和目标端口。 |
-
-上述证据没有证明各个协议与原程序逐字节等价，也未验证厂商加速服务、真实企业跳板机、物理串口设备或原程序在所有选项组合下的行为。
-
 ## Go 实现选择
 
 `internal/transport` 只负责连接、字节流和端口转发。界面、凭据持久化、主机指纹信任决策、键位映射、监控和文件操作由调用方管理。
@@ -53,7 +20,7 @@ javap -classpath finalshell.jar -c -p st mO dX GU Lg xC Y8 QW ZJ lD
 
 ### 独立端口映射
 
-`internal/transport/mappings.go` 在主窗口存续期间管理本地 TCP 映射。每条映射只监听 `127.0.0.1`，端口 0 请求自动分配。使用显式指定的固定目标，可通过自有 SOCKS5 或 HTTP CONNECT 代理连接。规则保存在本机设置，重新打开应用需手动启动。停止时取消挂起的拨号并关闭活动连接。传输保留 TCP 半关闭语义，允许客户端结束写入后继续读取响应。它不代表原厂节点的加速能力。
+`internal/transport/mappings.go` 在主窗口存续期间管理本地 TCP 映射。每条映射只监听 `127.0.0.1`，端口 0 请求自动分配。使用显式指定的固定目标，可通过自有 SOCKS5 或 HTTP CONNECT 代理连接。规则保存在本机设置，重新打开应用需手动启动。停止时取消挂起的拨号并关闭活动连接。传输保留 TCP 半关闭语义，允许客户端结束写入后继续读取响应。
 
 ## 针对性验证
 

@@ -1,25 +1,25 @@
 # BQShell
 
-面向 macOS 的桌面终端和文件管理器。项目以本机 FinalShell 4.6.5 的界面行为、配置和协议为参考，用 Go 独立实现连接、文件、监控及数据管理。窗口使用 AppKit 和 WKWebView，交互层使用 Vue 3、TypeScript、xterm.js 和 CodeMirror 6。
+BQShell 是面向 macOS 的桌面终端和文件管理器。Go 负责连接、文件、监控和数据管理。窗口使用 AppKit 和 WKWebView，交互层使用 Vue 3、TypeScript、xterm.js 和 CodeMirror 6。
 
 ![通过 SSH 连接隔离的 Debian 12，使用同一连接查看监控和远程目录](docs/terminal.png)
 
 ## 立即使用
 
 - 本次构建适用于 Apple 芯片的 Mac，部署目标为 macOS 13 及以上。开发和运行验证在 macOS 26.5.2 arm64 完成。构建脚本不执行 Apple 公证。
-- 双击 `dist/BQShell.app`。也可解压 `dist/BQShell-macOS-arm64.zip`，把其中的 BQShell 拖入“应用程序”。运行时无需 JDK、Node.js、Go 或原版 FinalShell。
+- 双击 `dist/BQShell.app`。也可解压 `dist/BQShell-macOS-arm64.zip`，把其中的 BQShell 拖入“应用程序”。运行时无需安装 JDK、Node.js 或 Go。
 - 在首页输入 `user@host:port` 或 `user@[IPv6]:port`。也可以按 ⌘N 新建连接，进入“代理与跳板机”选择代理。默认直连，使用代理失败时不会自动改用直连。
 - 第一次连接 SSH 服务器时，请通过可信渠道核对指纹。更换主机密钥后，先核实变更，再到“设置 → 主机指纹”移除旧记录。
 - 没有服务器时，按 ⌘L 打开本地终端。首页侧栏显示本机指标。需要查看远端指标时，请在连接设置中勾选“启用 Exec Channel 监控”后连接。
 
-## 从 FinalShell 迁移
+## 导入与导出连接
 
-1. 打开“导入连接 → 选择 FinalShell 目录或文件”。在 macOS 文件选择框里可按 ⇧⌘G，输入 `~/Library/FinalShell`。也可以选择其中的 `conn` 目录、原版导出目录或单个 `*_connect_config.json`。
+1. 在“导入连接”中点击“选择配置目录或连接文件”。可选择包含 `conn` 的配置目录、`conn` 目录、导出目录或单个 `*_connect_config.json` 文件。
 2. 先看预览。支持 SSH 分组、主机、端口、用户名、备注、认证类型、终端设置、代理、转发规则及可选的快捷命令。默认跳过重复项。已删除或无法识别的记录会跳过。依赖代理的连接建议选择完整配置目录，缺少代理时会跳过该连接。
-3. 确认导入后，重新输入密码或选择自己的私钥文件。不会解密、迁移原版保存的凭据，也不会导入命令参数历史。导入的隧道默认关闭。检查快捷命令内容后再执行。
-4. 需要原有外观时，在“设置 → 配色与背景”选择本机 FinalShell.app。4.6.5 测得可读 124 套配色、22 个字体和 5 张背景。配色保存在当前工作区，字体和背景按需从原应用读取。程序包内自带 5 套配色，无需关联也可使用。
+3. 确认导入后，重新输入密码或选择自己的私钥文件。导入时会跳过凭据和命令参数历史。导入的隧道默认关闭。检查快捷命令内容后再执行。
+4. 在“设置 → 配色与背景 → 读取配色与资源”中选择配色 JSON、资源 JAR 或应用包。配色保存在当前工作区，字体和背景按需从所选资源库读取。也可以直接使用内置配色。
 
-“连接管理器 → 导出”可将全部或选中的直连 SSH 连接写到独立的 `BQShell-SSH-*` 子目录，每个连接一个明文 JSON，供原版导入。只导出基础字段，分组、密钥、凭据、启动命令和隧道不写入该格式。代理、跳板机、Agent 和其他协议请使用 BQShell 备份。导出前请检查备注。
+“连接管理器 → 导出”可将全部或选中的直连 SSH 连接写到独立的 `BQShell-SSH-*` 子目录，每个连接一个明文 JSON。只导出基础字段，分组、密钥、凭据、启动命令和隧道不写入该格式。代理、跳板机、Agent 和其他协议请使用 BQShell 备份。导出前请检查备注。
 
 ## 常用功能
 
@@ -49,13 +49,13 @@
 
 ## 数据与边界
 
-工作区默认位于 `~/Library/Application Support/BQShell/`，可用环境变量 `BQSHELL_HOME` 指定独立目录。`workspace.json` 保存连接及设置，`hosts.json` 保存可信主机指纹，`logs/` 只在启用记录后写入。同一目录只允许一个实例。应用不会自动扫描原版工作区。
+工作区默认位于 `~/Library/Application Support/BQShell/`，可用环境变量 `BQSHELL_HOME` 指定独立目录。`workspace.json` 保存连接及设置，`hosts.json` 保存可信主机指纹，`logs/` 只在启用记录后写入。同一目录只允许一个实例。导入时只读取用户选择的配置。
 
 - 选择记住凭据时使用 macOS 钥匙串。私钥管理器可生成 Ed25519 或 RSA 4096 密钥。连接配置保存密钥路径，不内嵌私钥。主机、用户名或认证方式变更后需要重新核对凭据。
 - 备注、启动命令、快捷命令、可选终端日志和可选命令历史均可能包含敏感文本。不要将口令写入这些位置。关闭本机历史持久化无法清除远端 Shell 自己记录的历史。
 - BQShell 备份包含连接、分组、代理和快捷命令。不会包含钥匙串凭据、密钥路径、启动命令、历史、可信指纹或本机端口映射。加密备份使用 Argon2id 与 AES-256-GCM，口令遗失后应用无法代为恢复。
 - Telnet 和普通 FTP 为明文协议。按需使用 SSH 或 FTPS。系统工具的进程控制会影响目标进程，执行前会显示主机、PID 和信号。
-- 本项目不接入原厂账号、云同步、智能加速节点、授权或自动更新服务。自管 SFTP 备份和本机端口映射分别提供配置同步和常规 TCP 转发。界面布局、快捷键和错误处理有独立设计。
+- 跨设备同步可使用自管 SFTP 备份。TCP 转发支持直连或自有代理。
 
 ## 从源码构建
 
@@ -83,4 +83,4 @@ shasum -a 256 -c BQShell-source.zip.sha256
 - `main.go` 负责主线程、离线资源和工作区锁。`internal/desktop` 连接 AppKit、WebKit、原生菜单、文件选择、剪贴板与钥匙串。
 - `internal/app` 管理会话、交互式询问、传输任务和前端接口。`internal/workspace` 负责存储、迁移、备份和资源读取。
 - `internal/transport`、`internal/files`、`internal/monitor` 独立实现协议、文件和采样。`ui/src` 包含桌面界面和终端交互。
-- [解析记录与功能对照](docs/analysis.md) · [连接与终端](docs/transport.md) · [文件管理与传输](docs/files.md) · [系统监控](docs/monitor.md) · [定向验证](docs/verification.md)
+- [配置与配色格式](docs/import-export.md) · [连接与终端](docs/transport.md) · [文件管理与传输](docs/files.md) · [系统监控](docs/monitor.md) · [定向验证](docs/verification.md)

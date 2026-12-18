@@ -528,7 +528,7 @@ onUnmounted(() => {
           双击打开目录、文本或图片。按 ⌘ 或 Shift
           多选，右键管理文件。在双栏之间拖放以传输。点文件路径旁的书签图标可收藏目录。
         </p>
-        <p class="muted wrap">数据目录 {{ info.config }}<br />本应用与 FinalShell 原厂服务相互独立。</p>
+        <p class="muted wrap">数据目录 {{ info.config }}</p>
       </div>
     </Modal>
   </main>

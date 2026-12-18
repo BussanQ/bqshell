@@ -1,28 +1,5 @@
 # 文件管理与传输
 
-## 原程序中可核对的部分
-
-本机安装包为 `/Applications/FinalShell.app`。REA 6.4.0 负责核对安装包身份，以下 Java 字节码记录来自单独的 `javap` 静态检查。
-
-| 证据 | 观察与边界 |
-| --- | --- |
-| REA `ev_be47e383f16bdba9bd2b47a195fcbc77fff86522c3572323e123cf9d89252fa9` | Info.plist 标明版本 4.6.5。 |
-| REA `ev_b6cd4d6ad8e942ef50fcec766598ac86e1c00a00ecc1a5302b1d6b6478ec8471` | 安装包清单 `agm_b17b03fe8dbe8d9b8b1f33cf63be292e448d95c4b5f81f01ecfe210ac3c51f2b` 确定了分析范围。 |
-| `a0` 构造器、`_1.v`、`cI.importData` | 前两处分别在偏移 263–266、1780–1790 通过类型为 `cI` 的对象安装 Swing 传输处理器。后者在 366–371 取出列表，在 562、736 分别判断目录与文件。支持拖入文件列表的判断，具体传输协议仍未知。 |
-| `y6.a`、`y6.g`、`_1.F` | 依次在偏移 140、1029、416 调用目录枚举、文件移动、新建文件。混淆后无法仅凭这些调用把每个操作定位到特定面板。 |
-| `Bn.w`、`Bn.b`、`Bn.Y` | 在偏移 155–158 读取本地文件长度并定位到末尾，另两处在 21、70 操作字节块。具备按偏移处理文件的能力，尚不能认定原版用哪种续传策略。 |
-| `Xr` 构造器 | 偏移 373、938 配置语法编辑样式和文本内容。后续 Swing 观察确认这是快捷命令编辑器，不能据此推断远程文件编辑策略。 |
-| 隔离运行生成的 `Library/FinalShell/config.json`，SHA-256 前 12 位 `561da6c107a6` | 存在 `pack_trans`、`recent_download_path`、`editor_type`、`file_history` 四个字段。字段存在无法确定压缩算法、外部编辑器行为或历史记录保存规则。 |
-
-复核的 JAR SHA-256 为 `0454247139b3355d603b5039f19aca5b2300aa8841108e1e2696272d04cbe3b1`。
-
-```sh
-cd /Applications/FinalShell.app/Contents/app
-javap -classpath finalshell.jar -p -c a0 _1 cI y6 Bn Xr
-```
-
-在隔离的原版进程中，使用合成账户连接本机回环 SSH 与内存 SFTP。原版显示了目录树、路径历史、文件名、大小和 `示例.yaml`。右键菜单提供打开方式、选择文本编辑器、复制路径、权限、重命名、快速删除和普通删除。传输菜单有打包选项。可见[观察记录 R4](analysis.md)。这些观察不足以确定原版的打包算法、冲突和断线恢复策略。以下为 BQShell 的实际行为。
-
 ## 使用方式
 
 - `Local()` 使用本机文件系统。`SFTP(client)` 在已连接的 SSH 上打开子系统，关闭文件面板不关闭 SSH。`FTP(ctx, config)` 支持被动 FTP、显式和隐式 FTPS。FTP 本身明文传输，FTPS 检查服务证书并加密控制和数据通道。配置代理后，数据连接也走同一代理。
