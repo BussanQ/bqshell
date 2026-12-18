@@ -1,5 +1,4 @@
 #import <Cocoa/Cocoa.h>
-#import <Security/Security.h>
 #import <WebKit/WebKit.h>
 #import "_cgo_export.h"
 
@@ -318,30 +317,5 @@ char *bqNative(const char *method,const char *params) {
         });
         NSString *s=[[NSString alloc]initWithData:[NSJSONSerialization dataWithJSONObject:res options:0 error:nil] encoding:NSUTF8StringEncoding];
         return strdup(s.UTF8String);
-    }
-}
-
-int bqVault(const char *op,const char *key,const char *password,char **out) {
-    @autoreleasepool {
-        NSMutableDictionary *q=[@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
-            (__bridge id)kSecAttrService:@"app.bqshell.desktop",
-            (__bridge id)kSecAttrAccount:[NSString stringWithUTF8String:key]} mutableCopy];
-        if(!strcmp(op,"delete"))return SecItemDelete((__bridge CFDictionaryRef)q);
-        if(!strcmp(op,"put")){
-            q[(__bridge id)kSecValueData]=[NSData dataWithBytes:password length:strlen(password)];
-            q[(__bridge id)kSecAttrAccessible]=(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
-            return SecItemAdd((__bridge CFDictionaryRef)q,NULL);
-        }
-        q[(__bridge id)kSecReturnData]=@YES;
-        q[(__bridge id)kSecMatchLimit]=(__bridge id)kSecMatchLimitOne;
-        CFTypeRef value=NULL;
-        OSStatus status=SecItemCopyMatching((__bridge CFDictionaryRef)q,&value);
-        if(status==errSecSuccess){
-            NSData *bytes=CFBridgingRelease(value);
-            NSString *s=[[NSString alloc]initWithData:bytes encoding:NSUTF8StringEncoding];
-            if(!s)return errSecDecode;
-            *out=strdup(s.UTF8String);
-        }
-        return status;
     }
 }

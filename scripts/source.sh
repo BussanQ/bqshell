@@ -10,7 +10,7 @@ root="$work/BQShell"
 export COPYFILE_DISABLE=1
 for file in .gitignore Makefile README.md go.mod go.sum main.go \
     internal/*/*.go internal/desktop/*.m \
-    packaging/Info.plist scripts/{build-app,source}.sh scripts/icon.swift scripts/measure-memory.py \
+    packaging/{Info,Vault}.plist scripts/{build-app,sign-app,source}.sh scripts/icon.swift scripts/measure-memory.py \
     web/README.md ui/{index.html,package.json,package-lock.json,tsconfig.json,vite.config.ts} \
     ui/src/*.ts ui/src/*.vue ui/src/components/*.vue ui/src/*.css ui/src/styles/*.css \
     docs/*.md docs/terminal.png; do

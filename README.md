@@ -70,15 +70,19 @@ open dist/BQShell.app
 
 `make check-ui` 运行前端类型检查。`make package` 生成应用、当前架构的 ZIP、源码 ZIP 和对应的 SHA-256 文件。`make source` 单独生成源码包。打包脚本会收集使用的第三方许可证。
 
-频繁重新编译时，建议固定代码签名身份，避免临时签名随代码变化导致钥匙串重复询问授权。在 Git 仓库中执行 `security find-identity -v -p codesigning`，然后用 `git config --local bqshell.signIdentity "证书的 SHA-1 指纹"` 保存所选身份。首次切换签名后，访问已有凭据时可能需要重新授权。
-
-`make app` 和 `make package` 优先使用环境变量 `BQ_SIGN_IDENTITY`，其次使用本仓库的本地配置，两者都未设置时使用 ad hoc 临时签名。配置的证书不可用时签名会失败。分发前请检查所选身份，开发签名会在应用中包含开发者证书。
-
 ```sh
 cd dist
 shasum -a 256 -c BQShell-macOS-arm64.zip.sha256
 shasum -a 256 -c BQShell-source.zip.sha256
 ```
+
+### 本地签名与钥匙串
+
+经常重新构建时，请固定一张代码签名证书。在仓库内运行 `security find-identity -v -p codesigning` 查看可用身份，再用 `git config --local bqshell.signIdentity "证书的 SHA-1 指纹"` 保存选择。`make app` 和 `make package` 优先使用环境变量 `BQ_SIGN_IDENTITY`，其次使用仓库配置。指定的证书不可用时构建会失败。开发签名会将开发者证书包含在应用中，分发前请检查签名身份。
+
+- Apple 开发和分发证书签名的应用直接访问钥匙串。
+- 本地自签名证书构建会内嵌 `BQShellVault.xpc`。钥匙串校验该服务的 CDHash，单独修改主程序或前端不会改变服务的 CDHash。服务与主程序互相校验证书和应用标识。首次切换到服务时，已有凭据可能逐项请求授权。确认是本机构建的服务后，可选择“始终允许”。更换证书、修改服务或升级编译工具后可能需要再次授权。
+- 未配置证书或指定 `BQ_SIGN_IDENTITY=-` 时使用 ad hoc 临时签名。此时没有固定证书可验证调用方，应用直接访问钥匙串，重新构建后可能再次询问授权。
 
 ### 代码入口
 
