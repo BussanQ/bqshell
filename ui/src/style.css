@@ -587,6 +587,19 @@ kbd {
 .manager .rail .lucide-ellipsis {
   opacity: 0.5;
 }
+.compact-tree [draggable='true'],
+.manager [draggable='true'] {
+  -webkit-user-drag: element;
+  cursor: grab;
+}
+button[data-drop='before'],
+.profiles tr[data-drop='before'] > td {
+  box-shadow: inset 0 2px var(--accent);
+}
+button[data-drop='after'],
+.profiles tr[data-drop='after'] > td {
+  box-shadow: inset 0 -2px var(--accent);
+}
 .profile-editor .padded {
   padding: 20px 22px;
   gap: 15px;

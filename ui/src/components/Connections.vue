@@ -37,13 +37,20 @@ import {
 import { api, clone, copy, date, pick, reveal, uid, validName } from '../bridge'
 import { protocols, type Profile } from '../types'
 import { virtualRows } from '../virtualRows'
+import {
+  expanded,
+  folderChildren,
+  folders,
+  orderedProfiles,
+  parentFolder,
+  useConnectionOrder,
+} from '../connectionOrder'
 import Modal from './Modal.vue'
 const props = defineProps<{ compact?: boolean }>()
 const search = ref(''),
   field = ref(''),
   group = ref('*')
-const collapse = ref<string[]>([]),
-  selected = ref<string[]>([])
+const selected = ref<string[]>([])
 const fields: Record<string, string> = {
   name: '名称',
   host: '主机',
@@ -51,47 +58,30 @@ const fields: Record<string, string> = {
   user: '用户名',
   note: '备注',
 }
-const collator = new Intl.Collator('zh-CN')
+const { dragProfile, dragFolder } = useConnectionOrder(props.compact)
 const searchFields = computed(() => (field.value ? [field.value] : Object.keys(fields)))
 const query = computed(() => search.value.trim().toLowerCase())
-const all = computed(() =>
-  db.profiles
-    .filter((p) => {
-      if ((group.value === 'trash') !== !!p.deleted) return false
-      if (group.value === 'fav' && !p.favorite) return false
-      if (group.value === 'recent' && !p.last) return false
-      if (group.value.startsWith('/') && !('/' + p.folder + '/').startsWith(group.value + '/')) return false
-      if (!query.value) return true
-      return searchFields.value.some((k) =>
-        String(p[k as keyof Profile] || '')
-          .toLowerCase()
-          .includes(query.value),
-      )
-    })
-    .sort((a, b) =>
-      group.value === 'recent'
-        ? b.last - a.last
-        : +b.favorite - +a.favorite || collator.compare(a.name, b.name),
-    ),
-)
-const folders = computed(() =>
-  [...new Set([...db.folders, ...profiles.value.map((p) => p.folder).filter(Boolean)])].sort((a, b) =>
-    collator.compare(a, b),
-  ),
-)
-const groups = computed(() => [
-  { id: '*', name: '所有连接', icon: Server, count: profiles.value.length },
-  { id: 'fav', name: '收藏', icon: Star, count: profiles.value.filter((p) => p.favorite).length },
-  { id: 'recent', name: '最近连接', icon: History, count: profiles.value.filter((p) => p.last).length },
-  ...folders.value.map((f) => ({
-    id: '/' + f,
-    name: f.split('/').at(-1)!,
-    icon: Folder,
-  })),
-  { id: 'trash', name: '回收站', icon: Trash2, count: db.profiles.filter((p) => p.deleted).length },
-])
-const selection = computed(() => new Set(selected.value))
-const checked = computed(() => all.value.filter((p) => selection.value.has(p.id)))
+const all = computed(() => {
+  const list = orderedProfiles.value.filter((p) => {
+    if ((group.value === 'trash') !== !!p.deleted) return false
+    if (group.value === 'fav' && !p.favorite) return false
+    if (group.value === 'recent' && !p.last) return false
+    if (group.value.startsWith('/') && !('/' + p.folder + '/').startsWith(group.value + '/')) return false
+    if (!query.value) return true
+    return searchFields.value.some((k) =>
+      String(p[k as keyof Profile] || '')
+        .toLowerCase()
+        .includes(query.value),
+    )
+  })
+  return group.value === 'recent' ? list.sort((a, b) => b.last - a.last) : list
+})
+const searchClosed = ref(new Set<string>())
+watch(query, () => searchClosed.value.clear())
+function toggle(path: string) {
+  const paths = props.compact && query.value ? searchClosed.value : expanded.value
+  if (!paths.delete(path)) paths.add(path)
+}
 const byFolder = computed(() => {
   const index = new Map<string, Profile[]>()
   for (const p of all.value) {
@@ -101,21 +91,63 @@ const byFolder = computed(() => {
   }
   return index
 })
-const treeRows = computed(() => {
-  const rows: { folder: string; profile?: Profile }[] = []
-  const closed = new Set(search.value ? [] : collapse.value)
-  for (const folder of [...folders.value, '']) {
-    let parent = folder
-    while (parent.includes('/')) {
-      parent = parent.slice(0, parent.lastIndexOf('/'))
-      if (closed.has(parent)) break
-    }
-    if (parent !== folder && closed.has(parent)) continue
-    if (folder) rows.push({ folder })
-    if (!closed.has(folder)) {
-      for (const profile of byFolder.value.get(folder) || []) rows.push({ folder, profile })
+const matchingFolders = computed(() => {
+  if (!props.compact || !query.value) return
+  const matches = new Set<string>()
+  for (let path of byFolder.value.keys()) {
+    while (path && !matches.has(path)) {
+      matches.add(path)
+      path = parentFolder(path)
     }
   }
+  return matches
+})
+const visibleFolders = computed(() => {
+  const rows: { path: string; open?: boolean }[] = []
+  const matches = matchingFolders.value
+  function append(parent: string) {
+    for (const path of folderChildren.value.get(parent) || []) {
+      if (matches && !matches.has(path)) continue
+      const expandable = props.compact || folderChildren.value.has(path)
+      const open = matches ? !searchClosed.value.has(path) : expanded.value.has(path)
+      rows.push({ path, open: expandable ? open : undefined })
+      if (open) append(path)
+    }
+  }
+  append('')
+  return rows
+})
+const groups = computed(() => [
+  { id: '*', name: '所有连接', icon: Server, count: profiles.value.length },
+  { id: 'fav', name: '收藏', icon: Star, count: profiles.value.filter((p) => p.favorite).length },
+  { id: 'recent', name: '最近连接', icon: History, count: profiles.value.filter((p) => p.last).length },
+  ...visibleFolders.value.map(({ path, open }) => ({
+    id: '/' + path,
+    name: path.split('/').at(-1)!,
+    icon: Folder,
+    open,
+  })),
+  { id: 'trash', name: '回收站', icon: Trash2, count: db.profiles.filter((p) => p.deleted).length },
+])
+function selectGroup(id: string) {
+  group.value = id
+  selected.value = []
+  if (!id.startsWith('/')) return
+  const path = id.slice(1)
+  if (folderChildren.value.has(path)) toggle(path)
+}
+const selection = computed(() => new Set(selected.value))
+const checked = computed(() => all.value.filter((p) => selection.value.has(p.id)))
+const treeRows = computed(() => {
+  const rows: { folder: string; profile?: Profile; open?: boolean }[] = []
+  function appendProfiles(folder: string) {
+    for (const profile of byFolder.value.get(folder) || []) rows.push({ folder, profile })
+  }
+  for (const { path, open } of visibleFolders.value) {
+    rows.push({ folder: path, open })
+    if (open) appendProfiles(path)
+  }
+  appendProfiles('')
   return rows
 })
 const { viewport: side, window: tree } = virtualRows(treeRows, 32)
@@ -236,7 +268,9 @@ async function folder(old = '', parent = '') {
     const replace = (f: string) => (f === old || f.startsWith(old + '/') ? path + f.slice(old.length) : f)
     db.folders = db.folders.map(replace)
     db.profiles.forEach((p) => (p.folder = replace(p.folder)))
+    expanded.value = new Set([...expanded.value].map(replace))
   } else db.folders.push(path)
+  for (let p = parent; p; p = parentFolder(p)) expanded.value.add(p)
   if (!props.compact) group.value = '/' + path
   saveLater()
 }
@@ -261,6 +295,7 @@ function editFolder(e: MouseEvent, f: string) {
           return
         const includes = (v: string) => v === f || v.startsWith(f + '/')
         db.folders = db.folders.filter((n) => !includes(n))
+        for (const path of expanded.value) if (includes(path)) expanded.value.delete(path)
         db.profiles.forEach((p) => {
           if (includes(p.folder)) p.folder = ''
         })
@@ -284,9 +319,6 @@ function move(target: string) {
   selected.value = []
   saveLater()
 }
-function toggle(f: string) {
-  collapse.value = collapse.value.includes(f) ? collapse.value.filter((v) => v !== f) : [...collapse.value, f]
-}
 </script>
 <template>
   <div v-if="compact" class="stack compact-tree">
@@ -298,15 +330,17 @@ function toggle(f: string) {
     <div ref="side" class="grow scroll">
       <button class="tree-item" @click="connect(fresh('local'))"><Monitor />本地终端</button>
       <div :style="{ minHeight: tree.total, paddingTop: tree.before }">
-        <template v-for="{ folder: f, profile: p } in tree.rows" :key="p ? p.id : '/' + f">
+        <template v-for="{ folder: f, profile: p, open } in tree.rows" :key="p ? p.id : '/' + f">
           <button
             v-if="!p"
             class="tree-item muted"
+            v-bind="dragFolder(f)"
+            :aria-expanded="open"
             :style="{ paddingLeft: (f.split('/').length - 1) * 10 + 'px' }"
             @click="toggle(f)"
             @contextmenu="editFolder($event, f)"
           >
-            <ChevronRight v-if="collapse.includes(f)" /><ChevronDown v-else /><Folder class="blue" /><span
+            <ChevronDown v-if="open" /><ChevronRight v-else /><Folder class="blue" /><span
               class="ellipsis"
               >{{ f.split('/').at(-1) }}</span
             >
@@ -314,6 +348,7 @@ function toggle(f: string) {
           <button
             v-else
             class="tree-item"
+            v-bind="dragProfile(p)"
             :title="p.name + ' · ' + p.host"
             :style="{ paddingLeft: f ? 12 + 10 * f.split('/').length + 'px' : '6px' }"
             @click="connect(p)"
@@ -339,18 +374,16 @@ function toggle(f: string) {
         <button
           v-for="g in groups"
           :key="g.id"
+          v-bind="g.id.startsWith('/') ? dragFolder(g.id.slice(1)) : {}"
           :class="{ chosen: group === g.id }"
-          @click="
-            () => {
-              group = g.id
-              selected = []
-            }
-          "
+          :aria-expanded="'open' in g ? g.open : undefined"
+          @click="selectGroup(g.id)"
           @contextmenu.prevent="g.id.startsWith('/') && editFolder($event, g.id.slice(1))"
           :style="{
             paddingLeft: (g.id.startsWith('/') ? 10 + (g.id.split('/').length - 2) * 12 : 10) + 'px',
           }"
         >
+          <component v-if="'open' in g && g.open !== undefined" :is="g.open ? ChevronDown : ChevronRight" />
           <component :is="g.icon" /><span class="ellipsis grow" :title="g.id">{{ g.name }}</span>
           <MoreHorizontal v-if="g.id.startsWith('/')" @click.stop="editFolder($event, g.id.slice(1))" /><small
             v-else
@@ -403,6 +436,7 @@ function toggle(f: string) {
                 <tr
                   v-for="p in page.rows"
                   :key="p.id"
+                  v-bind="group === 'recent' || p.deleted ? {} : dragProfile(p)"
                   :class="{ selected: selection.has(p.id) }"
                   @click="selected = [p.id]"
                   @dblclick="!p.deleted && connect(p)"

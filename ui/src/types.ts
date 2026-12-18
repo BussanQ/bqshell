@@ -128,6 +128,8 @@ export type Preferences = {
   autoCD: boolean
   completionSeconds: number
   completionHidden: boolean
+  manualFolderOrder?: boolean
+  manualProfileOrder?: boolean
   closeManager: boolean
   encoding: string
   backspace: string
