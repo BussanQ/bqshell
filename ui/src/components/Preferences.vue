@@ -243,6 +243,12 @@ async function forgetKey(k: Key) {
   db.keys = db.keys.filter((v) => v.path !== k.path)
   await save()
 }
+function startCapture(e: MouseEvent, id: string) {
+  // WKWebView doesn't focus a button on mouse click, so keydown would stay on the dialog.
+  const button = e.currentTarget as HTMLButtonElement
+  button.focus({ preventScroll: true })
+  capturing.value = id
+}
 function capture(e: KeyboardEvent, k: string) {
   if (!capturing.value || capturing.value !== k) return
   e.preventDefault()
@@ -572,7 +578,7 @@ onMounted(async () => {
           <p class="muted">单击右侧按键后，按下包含 ⌘ 或 Ctrl + Shift 的组合键。</p>
           <div class="item-row" v-for="(name, id) in actionNames" :key="id">
             <span class="grow">{{ name }}</span>
-            <button @click="capturing = id" @blur="capturing = ''" @keydown="capture($event, id)">
+            <button @click="startCapture($event, id)" @blur="capturing = ''" @keydown="capture($event, id)">
               {{ capturing === id ? '请输入组合键' : readable(s.shortcuts[id]) }}
             </button>
           </div>
