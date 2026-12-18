@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, History, ListChecks, Send, Settings2, TerminalSquare, X } from '@lucide/vue'
-import { api, sshEndpoint } from '../bridge'
+import { cacheDirectory, listDirectory } from '../directories'
+import { sshEndpoint } from '../bridge'
 import {
   addHistory,
   confirm,
@@ -18,7 +19,7 @@ import {
   toast,
 } from '../state'
 import type { Tab, Entry } from '../types'
-const props = defineProps<{ tab: Tab }>()
+const props = defineProps<{ tab: Tab; visible: boolean }>()
 const t = props.tab
 const value = ref(''),
   field = ref<HTMLTextAreaElement>(),
@@ -44,6 +45,13 @@ function invalidate() {
   cache.clear()
 }
 watch(() => t.pathTick, invalidate)
+watch(
+  () => props.visible,
+  (visible) => {
+    if (!visible) invalidate()
+  },
+)
+onUnmounted(invalidate)
 watch(
   () => t.session,
   () => {
@@ -201,12 +209,11 @@ async function complete() {
   try {
     let list = cache.get(path)
     if (!list || Date.now() - list.when >= 1000 * db.settings.completionSeconds) {
-      const data = await api<{ entries: Entry[] }>('file.list', { session: t.session, path })
+      const data = await listDirectory(t.profile.protocol === 'local' ? 'local' : t.session, path)
       if (request !== completionRequest) return
       list = { when: Date.now(), entries: data.entries.map(({ name, dir }) => ({ name, dir })) }
       if (db.settings.completionSeconds && list.entries.length < 10000) {
-        if (cache.size >= 24) cache.delete(cache.keys().next().value!)
-        cache.set(path, list)
+        cacheDirectory(cache, path, list, (v) => v.entries.length, 24)
       }
     }
     if (value.value !== initial || point !== field.value?.selectionStart) return
@@ -225,7 +232,7 @@ async function complete() {
     show.value = 'path'
     if (names.value.length === 1) choose(0)
   } catch (e) {
-    fail(e)
+    if (request === completionRequest) fail(e)
   }
 }
 let ctrl = false

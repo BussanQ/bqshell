@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ArrowUpFromLine,
   ChevronDown,
@@ -36,6 +36,7 @@ import {
 } from '../state'
 import { api, clone, copy, date, pick, reveal, uid, validName } from '../bridge'
 import { protocols, type Profile } from '../types'
+import { virtualRows } from '../virtualRows'
 import Modal from './Modal.vue'
 const props = defineProps<{ compact?: boolean }>()
 const search = ref(''),
@@ -50,6 +51,9 @@ const fields: Record<string, string> = {
   user: '用户名',
   note: '备注',
 }
+const collator = new Intl.Collator('zh-CN')
+const searchFields = computed(() => (field.value ? [field.value] : Object.keys(fields)))
+const query = computed(() => search.value.trim().toLowerCase())
 const all = computed(() =>
   db.profiles
     .filter((p) => {
@@ -57,22 +61,22 @@ const all = computed(() =>
       if (group.value === 'fav' && !p.favorite) return false
       if (group.value === 'recent' && !p.last) return false
       if (group.value.startsWith('/') && !('/' + p.folder + '/').startsWith(group.value + '/')) return false
-      if (!search.value.trim()) return true
-      return (field.value ? [field.value] : Object.keys(fields)).some((k) =>
+      if (!query.value) return true
+      return searchFields.value.some((k) =>
         String(p[k as keyof Profile] || '')
           .toLowerCase()
-          .includes(search.value.trim().toLowerCase()),
+          .includes(query.value),
       )
     })
     .sort((a, b) =>
       group.value === 'recent'
         ? b.last - a.last
-        : +b.favorite - +a.favorite || a.name.localeCompare(b.name, 'zh-CN'),
+        : +b.favorite - +a.favorite || collator.compare(a.name, b.name),
     ),
 )
 const folders = computed(() =>
   [...new Set([...db.folders, ...profiles.value.map((p) => p.folder).filter(Boolean)])].sort((a, b) =>
-    a.localeCompare(b, 'zh-CN'),
+    collator.compare(a, b),
   ),
 )
 const groups = computed(() => [
@@ -83,14 +87,43 @@ const groups = computed(() => [
     id: '/' + f,
     name: f.split('/').at(-1)!,
     icon: Folder,
-    count: profiles.value.filter((p) => p.folder === f || p.folder.startsWith(f + '/')).length,
   })),
   { id: 'trash', name: '回收站', icon: Trash2, count: db.profiles.filter((p) => p.deleted).length },
 ])
-const checked = computed(() => all.value.filter((p) => selected.value.includes(p.id)))
-const treeFolders = computed(() =>
-  folders.value.filter((f) => search.value || !collapse.value.some((parent) => f.startsWith(parent + '/'))),
-)
+const selection = computed(() => new Set(selected.value))
+const checked = computed(() => all.value.filter((p) => selection.value.has(p.id)))
+const byFolder = computed(() => {
+  const index = new Map<string, Profile[]>()
+  for (const p of all.value) {
+    const list = index.get(p.folder)
+    if (list) list.push(p)
+    else index.set(p.folder, [p])
+  }
+  return index
+})
+const treeRows = computed(() => {
+  const rows: { folder: string; profile?: Profile }[] = []
+  const closed = new Set(search.value ? [] : collapse.value)
+  for (const folder of [...folders.value, '']) {
+    let parent = folder
+    while (parent.includes('/')) {
+      parent = parent.slice(0, parent.lastIndexOf('/'))
+      if (closed.has(parent)) break
+    }
+    if (parent !== folder && closed.has(parent)) continue
+    if (folder) rows.push({ folder })
+    if (!closed.has(folder)) {
+      for (const profile of byFolder.value.get(folder) || []) rows.push({ folder, profile })
+    }
+  }
+  return rows
+})
+const { viewport: side, window: tree } = virtualRows(treeRows, 32)
+const { viewport: table, window: page } = virtualRows(all, 52)
+watch([group, query, field], () => {
+  if (side.value) side.value.scrollTop = 0
+  if (table.value) table.value.scrollTop = 0
+})
 function add(folder = '') {
   ui.draft = { ...fresh(), folder }
 }
@@ -262,26 +295,25 @@ function toggle(f: string) {
       <button class="icon" @click="folder()" title="新建分组"><FolderPlus /></button>
       <button class="icon" @click="add()" title="新建连接"><Plus /></button>
     </div>
-    <div class="grow scroll">
+    <div ref="side" class="grow scroll">
       <button class="tree-item" @click="connect(fresh('local'))"><Monitor />本地终端</button>
-      <template v-for="f in [...treeFolders, '']" :key="f">
-        <button
-          v-if="f"
-          class="tree-item muted"
-          :style="{ paddingLeft: (f.split('/').length - 1) * 10 + 'px' }"
-          @click="toggle(f)"
-          @contextmenu="editFolder($event, f)"
-        >
-          <ChevronRight v-if="collapse.includes(f)" /><ChevronDown v-else /><Folder class="blue" /><span
-            class="ellipsis"
-            >{{ f.split('/').at(-1) }}</span
-          >
-        </button>
-        <template v-if="!collapse.includes(f) || search">
+      <div :style="{ minHeight: tree.total, paddingTop: tree.before }">
+        <template v-for="{ folder: f, profile: p } in tree.rows" :key="p ? p.id : '/' + f">
           <button
+            v-if="!p"
+            class="tree-item muted"
+            :style="{ paddingLeft: (f.split('/').length - 1) * 10 + 'px' }"
+            @click="toggle(f)"
+            @contextmenu="editFolder($event, f)"
+          >
+            <ChevronRight v-if="collapse.includes(f)" /><ChevronDown v-else /><Folder class="blue" /><span
+              class="ellipsis"
+              >{{ f.split('/').at(-1) }}</span
+            >
+          </button>
+          <button
+            v-else
             class="tree-item"
-            v-for="p in all.filter((x) => x.folder === f)"
-            :key="p.id"
             :title="p.name + ' · ' + p.host"
             :style="{ paddingLeft: f ? 12 + 10 * f.split('/').length + 'px' : '6px' }"
             @click="connect(p)"
@@ -291,7 +323,7 @@ function toggle(f: string) {
             ><Star v-if="p.favorite" class="starred" />
           </button>
         </template>
-      </template>
+      </div>
       <div class="empty mini" v-if="!all.length">{{ search ? '没有匹配的连接' : '还没有保存的连接' }}</div>
     </div>
     <button @click="ui.manager = true">管理连接</button>
@@ -322,7 +354,7 @@ function toggle(f: string) {
           <component :is="g.icon" /><span class="ellipsis grow" :title="g.id">{{ g.name }}</span>
           <MoreHorizontal v-if="g.id.startsWith('/')" @click.stop="editFolder($event, g.id.slice(1))" /><small
             v-else
-            >{{ g.count }}</small
+            >{{ 'count' in g ? g.count : '' }}</small
           >
         </button>
       </nav>
@@ -347,59 +379,63 @@ function toggle(f: string) {
             />
           </div>
         </div>
-        <div class="scroll grow">
-          <table class="data-table profiles">
-            <thead>
-              <tr>
-                <th style="width: 38px">
-                  <input
-                    type="checkbox"
-                    :checked="!!all.length && checked.length === all.length"
-                    @change="selected = checked.length === all.length ? [] : all.map((x) => x.id)"
-                  />
-                </th>
-                <th>名称</th>
-                <th style="width: 27%">主机</th>
-                <th style="width: 16%">用户名</th>
-                <th style="width: 88px">协议</th>
-                <th style="width: 86px"></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="p in all"
-                :key="p.id"
-                :class="{ selected: selected.includes(p.id) }"
-                @click="selected = [p.id]"
-                @dblclick="!p.deleted && connect(p)"
-                @contextmenu="actions($event, p)"
-              >
-                <td @click.stop><input type="checkbox" v-model="selected" :value="p.id" /></td>
-                <td :title="p.note || p.name">
-                  <div class="row">
-                    <Star v-if="p.favorite" class="starred" /><span class="ellipsis">{{ p.name }}</span>
-                  </div>
-                  <small class="ellipsis">{{ p.note || p.folder || date(p.last) }}</small>
-                </td>
-                <td :title="p.host || p.device">
-                  {{ p.host || p.device || '本机' }}{{ p.host ? ':' + p.port : '' }}
-                </td>
-                <td>{{ p.user || '—' }}</td>
-                <td>{{ protocols[p.protocol] }}</td>
-                <td>
-                  <div class="row tight">
-                    <button class="icon" v-if="!p.deleted" @click.stop="ui.draft = clone(p)" title="编辑">
-                      <Pencil />
-                    </button>
-                    <button v-else class="icon" @click.stop="restore([p])" title="恢复"><Undo2 /></button>
-                    <button class="icon" @click.stop="actions($event, p)" title="更多">
-                      <MoreHorizontal />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+        <div ref="table" class="scroll grow">
+          <div :style="{ minHeight: page.total }">
+            <table class="data-table profiles">
+              <thead>
+                <tr>
+                  <th style="width: 38px">
+                    <input
+                      type="checkbox"
+                      :checked="!!all.length && checked.length === all.length"
+                      @change="selected = checked.length === all.length ? [] : all.map((x) => x.id)"
+                    />
+                  </th>
+                  <th>名称</th>
+                  <th style="width: 27%">主机</th>
+                  <th style="width: 16%">用户名</th>
+                  <th style="width: 88px">协议</th>
+                  <th style="width: 86px"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr aria-hidden="true" :style="{ height: page.before }" />
+                <tr
+                  v-for="p in page.rows"
+                  :key="p.id"
+                  :class="{ selected: selection.has(p.id) }"
+                  @click="selected = [p.id]"
+                  @dblclick="!p.deleted && connect(p)"
+                  @contextmenu="actions($event, p)"
+                >
+                  <td @click.stop><input type="checkbox" v-model="selected" :value="p.id" /></td>
+                  <td :title="p.note || p.name">
+                    <div class="row">
+                      <Star v-if="p.favorite" class="starred" /><span class="ellipsis">{{ p.name }}</span>
+                    </div>
+                    <small class="ellipsis">{{ p.note || p.folder || date(p.last) }}</small>
+                  </td>
+                  <td :title="p.host || p.device">
+                    {{ p.host || p.device || '本机' }}{{ p.host ? ':' + p.port : '' }}
+                  </td>
+                  <td>{{ p.user || '—' }}</td>
+                  <td>{{ protocols[p.protocol] }}</td>
+                  <td>
+                    <div class="row tight">
+                      <button class="icon" v-if="!p.deleted" @click.stop="ui.draft = clone(p)" title="编辑">
+                        <Pencil />
+                      </button>
+                      <button v-else class="icon" @click.stop="restore([p])" title="恢复"><Undo2 /></button>
+                      <button class="icon" @click.stop="actions($event, p)" title="更多">
+                        <MoreHorizontal />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr aria-hidden="true" :style="{ height: page.after }" />
+              </tbody>
+            </table>
+          </div>
           <div class="empty" v-if="!all.length">
             <Folder /><b>{{ search ? '没有匹配的连接' : group === 'trash' ? '回收站为空' : '还没有连接' }}</b>
             <span v-if="!search && group !== 'trash'">新建连接，或从 FinalShell 导入</span>

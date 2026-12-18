@@ -20,7 +20,7 @@
   height: 100%;
 }
 .xterm-host .xterm-viewport {
-  background: transparent !important;
+  background: var(--viewport-bg);
   scrollbar-width: none;
 }
 .xterm-host .xterm-viewport::-webkit-scrollbar {
@@ -29,6 +29,25 @@
 .xterm-host .xterm-screen,
 .xterm-host .xterm-rows {
   -webkit-user-select: none;
+}
+/* Isolate WebKit's native caret in xterm's invisible IME input. */
+.xterm-host .xterm-helper-textarea {
+  transform: translateZ(0);
+  contain: strict;
+}
+@keyframes terminal-blink {
+  0%,
+  49.99% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.xterm-host .xterm-cursor-blink.blank-cell {
+  display: inline-block;
+  animation: terminal-blink 1s linear infinite !important;
 }
 .term-search,
 .terminal-message {
@@ -292,7 +311,7 @@
 .tree-node {
   display: flex;
   align-items: center;
-  min-height: 25px;
+  height: 27px;
 }
 .tree-node.current {
   background: var(--selected);

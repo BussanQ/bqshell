@@ -7,7 +7,7 @@ package desktop
 #cgo LDFLAGS: -framework Cocoa -framework WebKit -framework Security -mmacosx-version-min=13.0
 #include <stdlib.h>
 void bqRun(void);
-void bqEmit(const char *);
+void bqEmit(const void *, size_t);
 void bqAlert(const char *);
 char *bqNative(const char *,const char *);
 int bqVault(const char *,const char *,const char *,char **);
@@ -64,9 +64,8 @@ func emit(payload any) {
 	if err != nil {
 		return
 	}
-	v, free := ctext(string(data))
-	defer free()
-	C.bqEmit(v)
+	// bqEmit copies into an NSString before returning to Go.
+	C.bqEmit(unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
 }
 
 func Send(event string, data any) { emit(map[string]any{"event": event, "data": data}) }

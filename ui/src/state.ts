@@ -1,4 +1,4 @@
-import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowRef, toRaw, watch } from 'vue'
 import { api, clone, on, uid } from './bridge'
 import { builtins, defaultShortcuts } from './palettes'
 import type {
@@ -295,10 +295,9 @@ export function save(secrets: Record<string, string> = {}): Promise<void> {
   const destinations = bind()
   const task = saving.then(async () => {
     if (destinations !== bind()) throw new Error('连接配置已变化，凭据未保存，请重新输入')
-    const d = await api<State>('save', { state: db, secrets })
+    const refs = await api<Record<string, string>>('save', { state: toRaw(db), secrets })
     for (const item of [...db.profiles, ...db.proxies]) {
-      const ref = [...d.profiles, ...d.proxies].find((p) => p.id === item.id)
-      if (ref) item.secretRef = ref.secretRef
+      if (Object.hasOwn(refs, item.id)) item.secretRef = refs[item.id] || undefined
     }
   })
   saving = task.catch(fail)
@@ -425,7 +424,10 @@ export async function connect(
 ) {
   const p = normalize(clone(profile))
   const t = target || (current.value.status === 'new' ? current.value : newTab())
-  if (t.session) await disconnect(t, false)
+  if (t.session) {
+    await disconnect(t, false)
+    if (t.session || !tabs.includes(t)) return
+  }
   stopRetry(t)
   const session = uid()
   const fileOnly = !terminal(p)
@@ -456,6 +458,7 @@ export async function connect(
   if (db.settings.closeManager) ui.manager = false
   const saved = db.profiles.find((v) => v.id === p.id)
   await nextTick()
+  if (t.session !== session) return
   try {
     const result = await api<{ monitor: boolean; log: boolean; warnings: string[] }>('open', {
       session,
@@ -478,6 +481,7 @@ export async function connect(
     if (login && secret)
       void save({ [login.id]: secret })
         .then(() => {
+          if (t.session !== session) return
           t.profile.secretRef = login.secretRef
           toast('登录凭据已保存到钥匙串')
         })
@@ -489,6 +493,7 @@ export async function connect(
     if (active.value === t.id) ui.side = t.monitor ? 'monitor' : 'connections'
     for (const warning of result.warnings || []) toast(warning, 'error')
     if (p.startup && terminal(p) && !auto) await send(t, p.startup.replace(/\r?\n/g, '\r') + '\r')
+    if (t.session !== session) return
     if (p.protocol === 'sftp')
       void api('read', { session })
         .then(() => ended(t, session))
@@ -500,7 +505,7 @@ export async function connect(
     t.status = 'error'
     t.error = (e as Error).message
     await disconnect(t, false)
-    if (auto) retry(t)
+    if (auto && !t.session && tabs.includes(t)) retry(t)
   }
 }
 
@@ -560,7 +565,7 @@ export function send(t: Tab, text: string, binary = false) {
   })
 }
 
-export const jobs = ref<Job[]>([])
+export const jobs = shallowRef<Job[]>([])
 export const running = computed(() => jobs.value.filter((j) => !j.ended))
 let polling = false,
   refreshPending = false

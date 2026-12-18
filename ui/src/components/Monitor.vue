@@ -100,13 +100,13 @@ async function sample() {
     if (!local.value && ssh(tab.profile)) {
       void api<number>('ping', { session })
         .then((ms) => {
-          if (tab.session === session) {
+          if (generation === id && tab.session === session) {
             tab.ping = ms
             row.ping = ms
           }
         })
         .catch(() => {
-          tab.ping = -1
+          if (generation === id && tab.session === session) tab.ping = -1
         })
     }
   } catch (e) {
@@ -121,6 +121,7 @@ watch(
     clearInterval(timer)
     generation++
     fetching = false
+    work.value = false
     series.value = []
     m.value = undefined
     err.value = ''
@@ -160,7 +161,7 @@ async function tool(op: string) {
   } catch (e) {
     if (id === generation) toolError.value = (e as Error).message
   } finally {
-    work.value = false
+    if (id === generation) work.value = false
   }
 }
 watch(

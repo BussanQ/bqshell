@@ -19,7 +19,7 @@ import {
   SquareTerminal,
   X,
 } from '@lucide/vue'
-import { api, basename, clone, duration, on } from './bridge'
+import { api, basename, clone, on } from './bridge'
 import { actionNames, readable, shortcut } from './palettes'
 import {
   active,
@@ -57,16 +57,15 @@ import Modal from './components/Modal.vue'
 import SessionView from './components/SessionView.vue'
 import SideMonitor from './components/Monitor.vue'
 import Connections from './components/Connections.vue'
-import ProfileEditor from './components/ProfileEditor.vue'
-import ImportDialog from './components/ImportDialog.vue'
-import Preferences from './components/Preferences.vue'
+import ConnectionTime from './components/ConnectionTime.vue'
+const ProfileEditor = defineAsyncComponent(() => import('./components/ProfileEditor.vue'))
+const ImportDialog = defineAsyncComponent(() => import('./components/ImportDialog.vue'))
+const Preferences = defineAsyncComponent(() => import('./components/Preferences.vue'))
 const Editor = defineAsyncComponent(() => import('./components/Editor.vue'))
-const now = ref(Date.now()),
-  tabStrip = ref<HTMLElement>(),
+const tabStrip = ref<HTMLElement>(),
   image = ref('')
 const online = computed(() => tabs.filter((t) => t.status === 'online').length)
 const labels = { new: '就绪', connecting: '正在连接', online: '已连接', closed: '已断开', error: '连接失败' }
-const time = window.setInterval(() => (now.value = Date.now()), 1000)
 const shortcuts = computed(() => db.settings.shortcuts)
 const side = computed(() => db.settings.sideVisible && !ui.zoom)
 const visible = (tab: Tab) => tab.id === active.value || tab.id === ui.split
@@ -90,8 +89,10 @@ watch(
     image.value = ''
     if (item) {
       try {
-        image.value = await api('file.image', item)
+        const url = await api<string>('file.image', item)
+        if (ui.preview === item) image.value = url
       } catch (e) {
+        if (ui.preview !== item) return
         ui.preview = null
         fail(e)
       }
@@ -326,7 +327,6 @@ onMounted(() => {
 })
 onUnmounted(() => {
   off()
-  clearInterval(time)
   window.removeEventListener('keydown', key, true)
   window.removeEventListener('mousedown', hide, true)
 })
@@ -478,7 +478,7 @@ onUnmounted(() => {
             >{{ protocols[t.profile.protocol] }} {{ t.profile.user ? t.profile.user + '@' : ''
             }}{{ t.profile.host || t.profile.device || info.shell }}</span
           >
-          <span v-if="t.status === 'online'">{{ duration((now - t.connectedAt) / 1000) }}</span>
+          <ConnectionTime v-if="t.status === 'online'" :key="t.session" :since="t.connectedAt" />
           <span v-if="t.log" class="danger">● 日志</span>
         </template>
         <span v-else>{{ online }} 个活动会话</span>

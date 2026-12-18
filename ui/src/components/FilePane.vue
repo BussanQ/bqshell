@@ -1,6 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+  watchEffect,
+} from 'vue'
 import { FolderTree, History } from '@lucide/vue'
+import { listDirectory } from '../directories'
 import DirectoryTree from './DirectoryTree.vue'
 import {
   ArrowLeft,
@@ -43,9 +54,10 @@ import {
 import { ask, confirm, db, enqueue, events, fail, info, menu, profiles, saveLater, toast, ui } from '../state'
 import type { Entry, Tab } from '../types'
 import Modal from './Modal.vue'
-const props = defineProps<{ tab: Tab; local: boolean; dual: boolean }>()
+const props = defineProps<{ tab: Tab; local: boolean; dual: boolean; visible: boolean }>()
 const t = props.tab
-const session = computed(() => (props.local ? 'local' : t.session))
+const owner = t.session
+const session = computed(() => (props.local ? 'local' : owner))
 const cwd = computed({
   get: () => (props.local ? t.localPath : t.remotePath),
   set: (v) => {
@@ -65,9 +77,10 @@ const entries = shallowRef<Entry[]>([]),
 const tree = ref(true),
   listView = ref<HTMLElement>(),
   scrollTop = ref(0),
-  viewHeight = ref(410)
+  viewHeight = ref(0)
+const treeState = { path: '', scroll: 0, branches: new Map<string, string[]>() }
 const collator = new Intl.Collator('zh-CN', { numeric: true })
-let observer: ResizeObserver
+
 const history = reactive<string[]>([]),
   index = ref(-1)
 const sort = ref<'name' | 'modified' | 'size' | 'mode'>('name'),
@@ -81,27 +94,35 @@ const favorite = computed(() =>
     ? db.localBookmarks
     : profiles.value.find((p) => p.id === t.profile.id)?.bookmarks || t.profile.bookmarks,
 )
-const sourceFiles = computed(() =>
-  entries.value.filter((f) => db.settings.showHidden || !f.name.startsWith('.')),
-)
-const visible = computed(() => {
+// Eagerly drop the sorted array when the pane is hidden. A lazy computed
+// would keep its last value until the template reads it again.
+const visible = shallowRef<Entry[]>([])
+watchEffect(() => {
   const pattern = filter.value.toLowerCase()
-  const list = sourceFiles.value.filter((f) => results.value || f.name.toLowerCase().includes(pattern))
+  const hidden = db.settings.showHidden
+  const list = entries.value.filter(
+    (f) =>
+      (hidden || !f.name.startsWith('.')) &&
+      (results.value || !pattern || f.name.toLowerCase().includes(pattern)),
+  )
   const k = sort.value
-  return list.sort(
-    (a, b) =>
-      +b.dir - +a.dir ||
-      (desc.value ? -1 : 1) * (k === 'name' ? collator.compare(a.name, b.name) : a[k] - b[k]),
+  const direction = desc.value ? -1 : 1
+  visible.value = list.sort(
+    (a, b) => +b.dir - +a.dir || direction * (k === 'name' ? collator.compare(a.name, b.name) : a[k] - b[k]),
   )
 })
 const selectionSet = computed(() => new Set(selection.value))
-const selected = computed(() => visible.value.filter((x) => selectionSet.value.has(x.path)))
+const selected = computed(() => {
+  const paths = selectionSet.value
+  return paths.size ? visible.value.filter((x) => paths.has(x.path)) : []
+})
 const rowHeight = 26
+const overscan = 4
 const start = computed(() =>
-  Math.min(visible.value.length, Math.max(0, Math.floor(scrollTop.value / rowHeight) - 10)),
+  Math.min(visible.value.length, Math.max(0, Math.floor(scrollTop.value / rowHeight) - overscan)),
 )
 const end = computed(() =>
-  Math.min(visible.value.length, start.value + Math.ceil(viewHeight.value / rowHeight) + 22),
+  Math.min(visible.value.length, start.value + Math.ceil(viewHeight.value / rowHeight) + 2 * overscan + 2),
 )
 const windowRows = computed(() => visible.value.slice(start.value, end.value))
 function top() {
@@ -115,6 +136,7 @@ watch([filter, sort, desc], () => {
 const hasRemote = computed(() => t.profile.protocol !== 'local')
 let request = 0,
   loaded = '',
+  disposed = false,
   unlisten: () => void
 function glyph(f: Entry) {
   return f.link
@@ -138,17 +160,17 @@ function clearSelect() {
   selection.value = []
   anchor.value = -1
 }
-async function load(path = cwd.value, position = -1) {
-  if (!session.value || t.status !== 'online') return
+function current(id: number) {
+  return !disposed && request === id && props.visible && owner === t.session
+}
+async function load(path = cwd.value, position = -1, restore = false) {
+  if (!current(request) || !session.value || t.status !== 'online') return
   const id = ++request
   busy.value = true
   error.value = ''
   try {
-    const r = await api<{ path: string; home: string; entries: Entry[] }>('file.list', {
-      session: session.value,
-      path,
-    })
-    if (request !== id) return
+    const r = await listDirectory(session.value, path)
+    if (!current(id)) return
     const changed = loaded !== r.path
     loaded = r.path
     cwd.value = r.path
@@ -161,6 +183,14 @@ async function load(path = cwd.value, position = -1) {
       index.value = history.length - 1
     }
     entries.value = r.entries
+    if (restore && !changed && !results.value) {
+      if (selection.value.length) {
+        const paths = new Set(r.entries.map((f) => f.path))
+        selection.value = selection.value.filter((path) => paths.has(path))
+      }
+      await restoreScroll(id)
+      return
+    }
     clearSelect()
     if (results.value || changed) {
       filter.value = ''
@@ -168,9 +198,9 @@ async function load(path = cwd.value, position = -1) {
     }
     results.value = ''
   } catch (e) {
-    if (request === id) error.value = (e as Error).message
+    if (current(id)) error.value = (e as Error).message
   } finally {
-    if (request === id) busy.value = false
+    if (current(id)) busy.value = false
   }
 }
 function jump(n: number) {
@@ -194,6 +224,7 @@ function searchToggle() {
   }
 }
 async function deepSearch() {
+  if (!current(request)) return
   if (!filter.value.trim()) {
     void load()
     return
@@ -207,16 +238,16 @@ async function deepSearch() {
       path: cwd.value,
       text: filter.value,
     })
-    if (request !== id) return
+    if (!current(id)) return
     entries.value = list || []
     results.value = filter.value
     clearSelect()
     top()
     if (entries.value.length === 2000) toast('仅显示前 2000 项')
   } catch (e) {
-    if (request === id) error.value = (e as Error).message
+    if (current(id)) error.value = (e as Error).message
   } finally {
-    if (request === id) busy.value = false
+    if (current(id)) busy.value = false
   }
 }
 function mark(e: MouseEvent, f: Entry, i: number) {
@@ -464,19 +495,34 @@ function drop(e: DragEvent) {
   if (data.source !== session.value)
     void pushFiles(data.paths, cwd.value, data.source, session.value).catch(fail)
 }
-watch(
-  () => t.pathTick,
-  () => void load(),
-)
-watch(cwd, (path) => {
-  if (path !== loaded) void load(path)
+async function restoreScroll(id: number) {
+  await nextTick()
+  if (current(id) && listView.value) listView.value.scrollTop = scrollTop.value
+}
+watch([() => t.pathTick, cwd], ([tick, path], [oldTick]) => {
+  if (tick !== oldTick || path !== loaded) void load(path)
 })
+watch(
+  listView,
+  (el, _, cleanup) => {
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      viewHeight.value = el.clientHeight
+    })
+    observer.observe(el)
+    cleanup(() => {
+      observer.disconnect()
+      request++
+      busy.value = false
+      // Recursive results are an explicit snapshot (at most 2,000 items).
+      if (!results.value) entries.value = []
+    })
+    if (results.value && cwd.value === loaded) void restoreScroll(request)
+    else void load(cwd.value, -1, true)
+  },
+  { flush: 'post' },
+)
 onMounted(() => {
-  observer = new ResizeObserver(() => {
-    viewHeight.value = listView.value?.clientHeight || 410
-  })
-  observer.observe(listView.value!)
-  void load()
   unlisten = on('drop', async (data) => {
     if (!root.value?.contains(document.elementFromPoint(data.x, data.y)) || !data.paths?.length) return
     if (
@@ -491,12 +537,13 @@ onMounted(() => {
 })
 onUnmounted(() => {
   request++
-  observer?.disconnect()
+  disposed = true
   unlisten?.()
 })
 </script>
 <template>
   <div
+    v-if="props.visible"
     ref="root"
     class="file-pane flex-pane"
     @dragover.prevent
@@ -561,8 +608,9 @@ onUnmounted(() => {
       <button @click="deepSearch">递归查找</button><button class="icon" @click="searchToggle"><X /></button>
     </div>
     <div v-if="error" class="file-error">
-      <span class="ellipsis" :title="error">{{ error }}</span
-      ><button @click="load(loaded || '~')">返回</button>
+      <span class="ellipsis" :title="error">{{ error }}</span><button @click="load(loaded || '~')">
+        返回
+      </button>
     </div>
     <div class="file-area grow">
       <DirectoryTree
@@ -571,6 +619,8 @@ onUnmounted(() => {
         :path="cwd"
         :entries="entries"
         :searching="!!results"
+        :state="treeState"
+        :loading="busy"
         @open="load"
       />
       <div

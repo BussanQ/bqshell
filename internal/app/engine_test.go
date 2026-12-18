@@ -181,6 +181,31 @@ func call[T any](t *testing.T, e *Engine, method string, params any) T {
 
 type args map[string]any
 
+func TestSaveReturnsOnlyCredentialReferences(t *testing.T) {
+	store, err := workspace.Open(t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine := New(store, func(string, any) {})
+	defer engine.Close()
+	state := workspace.Empty()
+	state.Profiles = []workspace.Profile{{ID: "server", SecretRef: "stale"}}
+	state.Proxies = []workspace.Proxy{{ID: "proxy", SecretRef: "stale"}}
+	state.History = []string{"echo test"}
+	refs := call[map[string]string](t, engine, "save", args{"state": state})
+	if len(refs) != 2 {
+		t.Fatalf("unexpected save response: %v", refs)
+	}
+	for _, id := range []string{"server", "proxy"} {
+		if value, ok := refs[id]; !ok || value != "" {
+			t.Fatalf("missing cleared credential reference for %q", id)
+		}
+	}
+	if history := store.Snapshot().History; len(history) != 1 || history[0] != state.History[0] {
+		t.Fatal("incomplete persisted workspace")
+	}
+}
+
 func TestTransferSpeed(t *testing.T) {
 	var j job
 	start := time.Now()

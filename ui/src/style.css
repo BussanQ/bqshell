@@ -648,7 +648,7 @@ kbd {
   background: var(--selected);
 }
 .profiles td {
-  height: 49px;
+  height: 52px;
 }
 .profiles td small {
   margin-top: 2px;

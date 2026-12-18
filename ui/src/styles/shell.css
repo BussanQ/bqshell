@@ -112,8 +112,10 @@
   margin-right: 4px;
 }
 .compact-tree .tree-item {
+  display: flex;
   font-size: 12.5px;
   min-height: 30px;
+  margin: 0 0 2px;
   padding: 6px;
   gap: 6px;
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   ArrowDownUp,
   Cable,
@@ -34,19 +34,21 @@ import Welcome from './Welcome.vue'
 import TerminalPane from './TerminalPane.vue'
 import CommandBar from './CommandBar.vue'
 import FilePane from './FilePane.vue'
-import Transfers from './Transfers.vue'
-import Commands from './Commands.vue'
-import Forwards from './Forwards.vue'
+const Transfers = defineAsyncComponent(() => import('./Transfers.vue'))
+const Commands = defineAsyncComponent(() => import('./Commands.vue'))
+const Forwards = defineAsyncComponent(() => import('./Forwards.vue'))
 const props = defineProps<{ tab: Tab }>()
 const t = props.tab
+const visible = computed(() => t.id === active.value || t.id === ui.split)
 const hasTerm = computed(() => terminal(t.profile))
 const zoom = computed(() => ui.zoom && t.id === active.value && hasTerm.value)
+const filesVisible = computed(() => visible.value && !zoom.value && t.bottom && t.pane === 'files')
 const fileSession = ref('')
 watch(
-  () => [t.session, t.status, t.pane, t.bottom],
+  () => [t.session, t.status, filesVisible.value],
   () => {
     if (t.status !== 'online' || !t.hasFiles) fileSession.value = ''
-    else if (t.pane === 'files' && t.bottom) fileSession.value = t.session
+    else if (filesVisible.value) fileSession.value = t.session
   },
   { immediate: true },
 )
@@ -114,7 +116,7 @@ onUnmounted(() => {
   >
     <Welcome v-if="t.status === 'new'" />
     <template v-else>
-      <TerminalPane v-if="hasTerm" :tab="t" />
+      <TerminalPane v-if="hasTerm" :visible="visible" :tab="t" />
       <div v-else-if="t.status !== 'online'" class="empty grow">
         <template v-if="t.status === 'connecting'"
           ><LoaderCircle class="spin" />正在连接 {{ t.title
@@ -128,7 +130,7 @@ onUnmounted(() => {
           </div></template
         >
       </div>
-      <CommandBar v-if="hasTerm" :tab="t" />
+      <CommandBar v-if="hasTerm" :visible="visible" :tab="t" />
       <div class="resize-row" v-if="!zoom && hasTerm && t.bottom" @pointerdown.prevent="drag" />
       <div class="pane-tabs" v-show="!zoom">
         <button
@@ -187,12 +189,14 @@ onUnmounted(() => {
             :tab="t"
             local
             :dual="db.settings.dualPane"
+            :visible="filesVisible"
           />
           <FilePane
             v-if="t.profile.protocol !== 'local'"
             :tab="t"
             :local="false"
             :dual="db.settings.dualPane"
+            :visible="filesVisible"
           />
         </div>
         <Transfers v-if="t.pane === 'queue'" />

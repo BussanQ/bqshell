@@ -28,9 +28,9 @@ static void event(NSString *name, id data) {
     sendString([[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]);
 }
 
-void bqEmit(const char *line) {
+void bqEmit(const void *line, size_t length) {
     @autoreleasepool {
-        NSString *s = [NSString stringWithUTF8String:line];
+        NSString *s = [[NSString alloc] initWithBytes:line length:length encoding:NSUTF8StringEncoding];
         dispatch_async(dispatch_get_main_queue(), ^{sendString(s);});
     }
 }

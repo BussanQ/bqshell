@@ -55,7 +55,21 @@ func (e *Engine) Call(method string, body json.RawMessage) (any, error) {
 	case "init":
 		return map[string]any{"state": e.store.Snapshot(), "home": e.local.Home(), "config": e.store.Dir, "user": os.Getenv("USER"), "shell": os.Getenv("SHELL")}, nil
 	case "save":
-		return e.store.Save(r.State, r.Secrets)
+		saved, err := e.store.Save(r.State, r.Secrets)
+		if err != nil {
+			return nil, err
+		}
+		// Only credential references can change during a save. Include cleared
+		// references, but leave items created while the request ran untouched.
+		refs := make(map[string]string, len(saved.Profiles)+len(saved.Proxies))
+		for i := range saved.Profiles {
+			p := &saved.Profiles[i]
+			refs[p.ID] = p.SecretRef
+		}
+		for _, p := range saved.Proxies {
+			refs[p.ID] = p.SecretRef
+		}
+		return refs, nil
 	case "import":
 		return workspace.PreviewFinalShell(r.Path)
 	case "export.finalshell":

@@ -2,8 +2,8 @@
 import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
-import { SearchAddon } from '@xterm/addon-search'
-import { SerializeAddon } from '@xterm/addon-serialize'
+import type { SearchAddon } from '@xterm/addon-search'
+import type { SerializeAddon } from '@xterm/addon-serialize'
 import '@xterm/xterm/css/xterm.css'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, FileText, LoaderCircle, RefreshCw, Search, X } from '@lucide/vue'
@@ -29,11 +29,12 @@ import {
 } from '../state'
 import type { Tab } from '../types'
 import { background as bg, terminalFont } from '../state'
-const props = defineProps<{ tab: Tab }>()
+const props = defineProps<{ tab: Tab; visible: boolean }>()
 const tab = props.tab
 const el = ref<HTMLElement>(),
   input = ref<HTMLInputElement>()
-let term: Terminal, fit: FitAddon, find: SearchAddon, serialize: SerializeAddon, ro: ResizeObserver
+let term: Terminal, fit: FitAddon, ro: ResizeObserver
+let find: SearchAddon | undefined, serialize: SerializeAddon | undefined
 let disposed = false,
   reading = '',
   frame = 0
@@ -81,9 +82,10 @@ function settings() {
   }
 }
 function resize() {
-  cancelAnimationFrame(frame)
+  if (!props.visible || disposed || frame) return
   const measure = () => {
-    if (disposed || !el.value?.offsetWidth || !el.value.offsetHeight) return
+    frame = 0
+    if (!props.visible || disposed || !el.value?.offsetWidth || !el.value.offsetHeight) return
     try {
       fit.fit()
     } catch {
@@ -106,7 +108,7 @@ function matchEvent(e: Event) {
   return (e as CustomEvent).detail === tab.id
 }
 function repaint() {
-  if (!disposed && !document.hidden && el.value?.offsetWidth) {
+  if (props.visible && !disposed && !document.hidden) {
     resize()
     term.refresh(0, term.rows - 1)
   }
@@ -121,18 +123,30 @@ function openSearch(e?: Event) {
   if (e && !matchEvent(e)) return
   if (term.hasSelection()) text.value = term.getSelection().slice(0, 300)
   search.value = true
+  if (!find) void loadSearch().catch(fail)
   nextTick(() => {
     input.value?.focus()
     input.value?.select()
     lookup()
   })
 }
+async function loadSearch() {
+  const { SearchAddon } = await import('@xterm/addon-search')
+  if (disposed || find || !search.value) return
+  find = new SearchAddon()
+  term.loadAddon(find)
+  find.onDidChangeResults((e) => {
+    match.value = e.resultIndex + 1 + '/' + e.resultCount
+  })
+  lookup()
+}
 function closeSearch() {
   search.value = false
-  find.clearDecorations()
+  find?.clearDecorations()
   focus()
 }
 function lookup(prev = false) {
+  if (!find) return
   if (!text.value) {
     match.value = ''
     find.clearDecorations()
@@ -173,11 +187,7 @@ async function pasteText(value?: string) {
   if (
     db.settings.warnPaste &&
     (/[\r\n]/.test(data) || data.length > 2048) &&
-    !(await confirm(
-      '确认粘贴到「' + tab.title + '」？',
-      data,
-      '粘贴',
-    ))
+    !(await confirm('确认粘贴到「' + tab.title + '」？', data, '粘贴'))
   )
     return
   if (session !== tab.session || tab.status !== 'online') return fail('会话已变化，已取消粘贴')
@@ -201,23 +211,38 @@ function copyEvent(e: ClipboardEvent) {
   }
 }
 async function record() {
-  const path = await api<string>('record', { session: tab.session, flag: !tab.log })
+  const session = tab.session
+  const path = await api<string>('record', { session, flag: !tab.log })
+  if (disposed || tab.session !== session) return
   tab.log = !tab.log
   toast((tab.log ? '开始记录到 ' : '日志已保存到 ') + path)
 }
 async function exportScreen(ansi = false) {
+  const session = tab.session
   const path = await savePath('terminal-' + Date.now() + (ansi ? '.ansi' : '.txt'))
-  if (!path) return
-  const b = term.buffer.active,
-    lines: string[] = []
-  if (!ansi) {
+  if (!path || disposed || session !== tab.session) return
+  let text: string
+  if (ansi) {
+    if (!serialize) {
+      const { SerializeAddon } = await import('@xterm/addon-serialize')
+      if (disposed || session !== tab.session) return
+      if (!serialize) {
+        serialize = new SerializeAddon()
+        term.loadAddon(serialize)
+      }
+    }
+    text = serialize.serialize()
+  } else {
+    const b = term.buffer.active,
+      lines: string[] = []
     for (let i = 0; i < b.length; i++) {
       const ln = b.getLine(i)
       if (ln?.isWrapped && lines.length) lines[lines.length - 1] += ln.translateToString(true)
       else lines.push(ln?.translateToString(true) || '')
     }
+    text = lines.join('\n')
   }
-  await api('export.text', { path, text: ansi ? serialize.serialize() : lines.join('\n') })
+  await api('export.text', { path, text })
   toast('已导出终端记录')
 }
 function mouse(e: MouseEvent, action: string) {
@@ -304,6 +329,15 @@ function customKeys(e: KeyboardEvent) {
   }
   return true
 }
+function decode(data: string) {
+  // Newer WebKit can decode straight into bytes without an intermediate string.
+  const bytes = Uint8Array as Uint8ArrayConstructor & { fromBase64?: (value: string) => Uint8Array }
+  if (bytes.fromBase64) return bytes.fromBase64(data)
+  const raw = atob(data)
+  const buf = new Uint8Array(raw.length)
+  for (let i = 0; i < buf.length; i++) buf[i] = raw.charCodeAt(i)
+  return buf
+}
 async function pump(session: string) {
   if (!session || reading === session || disposed) return
   reading = session
@@ -323,9 +357,7 @@ async function pump(session: string) {
       }
       if (!r.bytes) continue
       if (active.value !== tab.id) tab.unread = true
-      const raw = atob(r.bytes),
-        buf = new Uint8Array(raw.length)
-      for (let i = 0; i < buf.length; i++) buf[i] = raw.charCodeAt(i)
+      const buf = decode(r.bytes)
       await new Promise<void>((resolve) => term.write(buf, () => resolve()))
     }
     if (!disposed) ended(tab, session)
@@ -345,7 +377,7 @@ onMounted(() => {
   term = new Terminal({
     ...settings(),
     allowProposedApi: true,
-    allowTransparency: true,
+    allowTransparency: !!(opts.value.image || opts.value.libraryImage),
     macOptionClickForcesSelection: true,
     macOptionIsMeta: false,
     convertEol: false,
@@ -354,14 +386,17 @@ onMounted(() => {
     screenReaderMode: false,
   })
   fit = new FitAddon()
-  find = new SearchAddon()
-  serialize = new SerializeAddon()
   term.loadAddon(fit)
-  term.loadAddon(find)
-  term.loadAddon(serialize)
   term.loadAddon(new Unicode11Addon())
   term.unicode.activeVersion = '11'
   term.open(el.value!)
+  // Only fade blank cells. On text (e.g. Vim) xterm must keep the glyph
+  // visible during the off phase and handle its own colours and selection.
+  term.onRender(() => {
+    if (!props.visible || term.hasSelection()) return
+    const cursor = el.value?.querySelector('.xterm-cursor-blink')
+    if (cursor && !cursor.textContent?.trim()) cursor.classList.add('blank-cell')
+  })
   term.onData(onData)
   term.onBinary((b) => sendData(b, true))
   term.onResize(({ cols, rows }) => {
@@ -384,9 +419,19 @@ onMounted(() => {
     return true
   })
   term.attachCustomKeyEventHandler(customKeys)
-  find.onDidChangeResults((e) => {
-    match.value = e.resultIndex + 1 + '/' + e.resultCount
-  })
+  // xterm pauses its DOM renderer via IntersectionObserver under display:none.
+  // Keep the parser/pump alive and fit the new viewport on reveal.
+  watch(
+    () => props.visible,
+    (visible) => {
+      if (visible) resize()
+      else {
+        cancelAnimationFrame(frame)
+        frame = 0
+      }
+    },
+    { flush: 'post' },
+  )
   ro = new ResizeObserver(resize)
   ro.observe(el.value!)
   resize()
@@ -399,8 +444,8 @@ onMounted(() => {
   for (const name of ['record', 'export', 'clear']) events.addEventListener(name, terminalAction)
   watch(
     settings,
-    () => {
-      term.options = settings()
+    (options) => {
+      term.options = options
       resize()
     },
     { deep: true },
@@ -426,14 +471,18 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <div class="term-pane" :style="{ background: palette.background_color }" @contextmenu="context">
+  <div
+    class="term-pane"
+    :style="{ background: palette.background_color, '--viewport-bg': theme.background }"
+    @contextmenu="context"
+  >
     <div
-      v-if="bg"
+      v-if="bg && props.visible"
       class="term-wall"
       :style="{
         backgroundImage: 'url(' + bg + ')',
         opacity: opts.imageOpacity / 100,
-        filter: 'blur(' + opts.imageBlur + 'px)',
+        filter: opts.imageBlur ? 'blur(' + opts.imageBlur + 'px)' : undefined,
       }"
     />
     <div ref="el" class="xterm-host" />
