@@ -140,9 +140,6 @@ async function run(text: string, enter: boolean, privateInput = false) {
     fill(text, privateInput)
     return
   }
-  const session = t.session
-  if (!(await confirm('在「' + t.title + '」执行命令？', text, '执行'))) return
-  if (!canSend.value || session !== t.session) return fail('会话已变化，请重新执行')
   try {
     await send(t, text.replace(/\r?\n/g, '\r') + '\r')
     if (!privateInput) addHistory(text)
@@ -250,7 +247,7 @@ async function clear() {
       <div class="row">
         <small>插入参数</small><button v-for="n in 5" :key="n" @click="insert(n)">参数 {{ n }}</button>
       </div>
-      <label class="check"><input type="checkbox" v-model="draft.enter" />确认后直接执行</label>
+      <label class="check"><input type="checkbox" v-model="draft.enter" />点击后直接执行</label>
     </div>
     <template #footer
       ><button @click="draft = undefined">取消</button
@@ -298,7 +295,7 @@ async function clear() {
       >
         填入命令栏</button
       ><button class="primary" @click="applyParameters" :disabled="!expanded.trim()">
-        {{ !canSend ? '复制' : parameterized.enter ? '继续确认' : '填入命令栏' }}
+        {{ !canSend ? '复制' : parameterized.enter ? '执行' : '填入命令栏' }}
       </button></template
     >
   </Modal>
