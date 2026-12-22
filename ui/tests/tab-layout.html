@@ -1,0 +1,52 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>标签栏换行测试</title>
+<link rel="stylesheet" href="../src/style.css">
+<header class="topbar">
+  <button class="icon folder-tool"></button>
+  <div class="tabs"></div>
+  <button class="icon">+</button>
+  <div class="grow"></div>
+</header>
+<output></output>
+<script>
+  const bar = document.querySelector('.topbar')
+  const strip = bar.querySelector('.tabs')
+  const result = document.querySelector('output')
+  // Reserve space for the six right-hand tools in a connected terminal.
+  for (let i = 0; i < 6; i++) bar.append(strip.nextElementSibling.cloneNode())
+
+  function addTab(title) {
+    const tab = document.createElement('div')
+    tab.className = 'tab active'
+    tab.innerHTML = '<i class="led"></i><small></small><span></span><button class="icon close"></button>'
+    tab.querySelector('span').textContent = title
+    strip.lastElementChild?.classList.remove('active')
+    strip.append(tab)
+    const firstNumber = strip.firstElementChild.querySelector('small')
+    firstNumber.style.display = strip.childElementCount === 1 ? 'none' : ''
+    tab.querySelector('small').textContent = strip.childElementCount
+  }
+
+  function checkRows(width, rows) {
+    bar.style.width = width + 'px'
+    const actual = new Set([...strip.children].map(tab => tab.offsetTop)).size
+    if (actual !== rows || strip.scrollWidth > strip.clientWidth) {
+      result.value = `FAIL: ${width}px, ${strip.childElementCount} tabs, expected ${rows} rows, got ${actual}`
+      throw new Error(result.value)
+    }
+  }
+
+  addTab('pi')
+  checkRows(410, 1)
+  checkRows(1048, 1)
+  addTab('Alien')
+  checkRows(1048, 1)
+  checkRows(410, 2)
+  checkRows(1048, 1)
+  addTab('dev')
+  checkRows(1048, 1)
+  strip.lastElementChild.querySelector('span').textContent = '长标题'.repeat(40)
+  checkRows(1048, 2)
+  result.value = 'PASS'
+</script>
