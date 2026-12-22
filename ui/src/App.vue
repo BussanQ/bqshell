@@ -79,11 +79,16 @@ const tools: Record<string, string> = {
   sockets: '网络连接',
   test: '速度与路由',
 }
-watch(active, () =>
-  nextTick(() => {
-    tabStrip.value?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }),
-)
+function revealActiveTab() {
+  tabStrip.value?.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+watch([active, () => t.value?.title], revealActiveTab, { flush: 'post' })
+watch(tabStrip, (el, _, cleanup) => {
+  if (!el) return
+  const observer = new ResizeObserver(revealActiveTab)
+  observer.observe(el)
+  cleanup(() => observer.disconnect())
+})
 watch(
   () => ui.preview,
   async (item) => {
@@ -389,7 +394,7 @@ onUnmounted(() => {
         >
           <FolderOpen />
         </button>
-        <div ref="tabStrip" class="tabs" @wheel="tabStrip && (tabStrip.scrollLeft += $event.deltaY)">
+        <div ref="tabStrip" class="tabs">
           <div
             v-for="(tab, index) in tabs"
             :key="tab.id"
@@ -411,7 +416,7 @@ onUnmounted(() => {
               class="spin"
             /><i v-else class="led" :class="tab.status" />
             <small v-if="tabs.length > 1">{{ index + 1 }}</small>
-            <span class="ellipsis">{{ tab.title }}</span>
+            <span>{{ tab.title }}</span>
             <button class="icon close" @click.stop="closeTab(tab)" title="关闭标签页"><X /></button>
           </div>
         </div>

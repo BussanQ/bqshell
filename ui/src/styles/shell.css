@@ -32,9 +32,9 @@
   display: flex;
   align-items: center;
   flex: none;
-  height: 45px;
 }
 .side-title {
+  height: 45px;
   padding: 0 12px 0 16px;
   justify-content: space-between;
 }
@@ -316,10 +316,16 @@
   font-size: 11.5px;
 }
 .topbar {
+  align-items: flex-start;
   gap: 4px;
-  padding: 0 10px;
+  padding: 5px 10px;
   background: var(--toolbar);
   border-bottom: 1px solid var(--line);
+}
+.topbar > .icon,
+.topbar > .menu-wrap {
+  flex: none;
+  margin-top: 2px;
 }
 .topbar .folder-tool {
   margin-right: 3px;
@@ -334,14 +340,17 @@
 }
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
-  overflow: auto hidden;
+  max-height: 30vh;
+  overflow: hidden auto;
   scrollbar-width: none;
   flex: 0 1 auto;
   padding: 1px;
 }
-.tabs::-webkit-scrollbar {
+.tabs::-webkit-scrollbar,
+.tab > span::-webkit-scrollbar {
   display: none;
 }
 .tab {
@@ -351,9 +360,9 @@
   align-items: center;
   padding: 0 6px 0 11px;
   white-space: nowrap;
-  flex: 0 1 auto;
-  min-width: 105px;
-  max-width: 205px;
+  flex: none;
+  min-width: min(105px, 100%);
+  max-width: 100%;
   height: 32px;
   color: var(--muted);
   font-size: 12.5px;
@@ -363,6 +372,8 @@
 }
 .tab > span {
   flex: 1;
+  overflow: auto hidden;
+  scrollbar-width: none;
 }
 .tab.active {
   box-shadow: 0 1px 3px #172c480f;
