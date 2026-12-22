@@ -136,7 +136,7 @@ onUnmounted(() => {
           />
         </label>
         <label class="check" v-if="question.canStore && savedLogin(question.session)"
-          ><input type="checkbox" v-model="remember" />连接成功后保存到本机钥匙串</label
+          ><input type="checkbox" v-model="remember" />连接成功后在本机加密保存</label
         >
       </template>
     </div>

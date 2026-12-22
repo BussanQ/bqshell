@@ -79,8 +79,8 @@ func TestSecretBindingAndTrust(t *testing.T) {
 		t.Fatal("changed key not rejected")
 	}
 	_, err = s.Save(Empty(), nil)
-	if err != nil || len(v) > 0 {
-		t.Fatal("stale credential", err)
+	if err != nil || len(s.credentials) != 0 || len(v) != 1 || v[masterAccount] == "" {
+		t.Fatal("expected only the shared master key to remain", err)
 	}
 }
 

@@ -698,7 +698,7 @@ onMounted(async () => {
             :placeholder="proxy.secretRef ? '已保存，留空沿用' : '可选'"
         /></label>
       </div>
-      <label class="check"><input type="checkbox" v-model="persist" />将代理密码保存到 macOS 钥匙串</label>
+      <label class="check"><input type="checkbox" v-model="persist" />在本机加密保存代理密码</label>
       <p class="muted" v-if="proxy.user && !persist">未保存密码时，连接前会询问代理密码。</p>
       <p v-if="error" class="danger">{{ error }}</p>
     </div>

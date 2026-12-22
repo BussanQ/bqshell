@@ -483,7 +483,7 @@ export async function connect(
         .then(() => {
           if (t.session !== session) return
           t.profile.secretRef = login.secretRef
-          toast('登录凭据已保存到钥匙串')
+          toast('登录凭据已在本机加密保存')
         })
         .catch(() => {})
     if (saved && !once) {

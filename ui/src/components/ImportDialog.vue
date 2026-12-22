@@ -350,7 +350,7 @@ async function apply() {
         <hr />
         <h3>备份与迁移</h3>
         <p class="muted">
-          可将备份保存到本地或自己的同步目录，再在其他设备上读取并合并。包含连接、代理、备注和快捷命令，不含钥匙串凭据、私钥、启动命令和命令历史。
+          可将备份保存到本地或自己的同步目录，再在其他设备上读取并合并。包含连接、代理、备注和快捷命令，不含登录凭据、私钥、启动命令和命令历史。
         </p>
         <div class="row spaced">
           <label class="check"><input type="checkbox" v-model="secure" />使用口令加密备份</label>

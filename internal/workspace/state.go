@@ -1,9 +1,9 @@
-// Package workspace persists only the non-secret portion of a workspace.
-// Passwords and key passphrases live in the native credential store.
+// Package workspace persists settings and locally encrypted credentials.
 package workspace
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -97,12 +97,15 @@ type Vault interface {
 }
 
 type Store struct {
-	Dir    string
-	vault  Vault
-	mu     sync.Mutex
-	data   Data
-	hostMu sync.Mutex
-	hosts  []Host
+	Dir         string
+	vault       Vault
+	mu          sync.Mutex
+	data        Data
+	credentials map[string][]byte
+	keyID       string
+	cipher      cipher.AEAD
+	hostMu      sync.Mutex
+	hosts       []Host
 }
 
 func Read(path string, limit int64) ([]byte, error) {
@@ -138,8 +141,9 @@ func Open(dir string, vault Vault) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: dir, vault: vault, data: Empty(), hosts: []Host{}}
-	for file, out := range map[string]any{"workspace.json": &s.data, "hosts.json": &s.hosts} {
+	s := &Store{Dir: dir, vault: vault, hosts: []Host{}}
+	disk := workspaceFile{Data: Empty()}
+	for file, out := range map[string]any{"workspace.json": &disk, "hosts.json": &s.hosts} {
 		b, err := Read(filepath.Join(dir, file), 32<<20)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -151,9 +155,22 @@ func Open(dir string, vault Vault) (*Store, error) {
 			return nil, fmt.Errorf("读取 %s 失败，已保留原文件: %w", file, err)
 		}
 	}
-	if s.data.Version != 1 {
+	switch disk.Version {
+	case 1:
+		if len(disk.Credentials) != 0 {
+			return nil, errors.New("工作区凭据格式与版本不符，已保留原文件")
+		}
+		s.credentials = make(map[string][]byte)
+	case 2:
+		if disk.KeyID == "" || len(disk.Credentials) == 0 {
+			return nil, errors.New("工作区加密凭据不完整，已保留原文件")
+		}
+		s.credentials, s.keyID = disk.Credentials, disk.KeyID
+		disk.Version = 1
+	default:
 		return nil, errors.New("工作区版本不兼容，已保留原文件")
 	}
+	s.data = disk.Data
 	return s, nil
 }
 
@@ -232,15 +249,9 @@ func (s *Store) Save(d Data, secrets map[string]string) (Data, error) {
 		return Data{}, errors.New("无效的工作区")
 	}
 	previous := s.data.refs()
-	created := []string{}
-	committed := false
-	defer func() {
-		if !committed {
-			for _, k := range created {
-				_ = s.vault.Delete(k)
-			}
-		}
-	}()
+	credentials := make(map[string][]byte)
+	d.Profiles = slices.Clone(d.Profiles)
+	d.Proxies = slices.Clone(d.Proxies)
 	seen := map[string]bool{}
 	update := func(id, origin, ref string) (string, error) {
 		if id == "" || seen[id] {
@@ -252,13 +263,17 @@ func (s *Store) Save(d Data, secrets map[string]string) (Data, error) {
 				return "", nil
 			}
 			key := origin + "." + rand.Text()
-			if err := s.vault.Put(key, password); err != nil {
+			sealed, err := s.encryptCredential(key, password)
+			if err != nil {
 				return "", err
 			}
-			created = append(created, key)
+			credentials[key] = sealed
 			return key, nil
 		}
 		if ref != "" && previous[id] == ref && strings.HasPrefix(ref, origin+".") {
+			if sealed, ok := s.credentials[ref]; ok {
+				credentials[ref] = sealed
+			}
 			return ref, nil
 		}
 		return "", nil
@@ -281,28 +296,32 @@ func (s *Store) Save(d Data, secrets map[string]string) (Data, error) {
 		}
 		p.SecretRef = ref
 	}
-	if err := s.save("workspace.json", d); err != nil {
+	old := s.credentials
+	if err := s.commitWorkspace(d, credentials); err != nil {
 		return Data{}, err
 	}
-	committed = true
-	s.data = d
 	current := d.refs()
-	for id, key := range previous {
-		if current[id] != key {
-			_ = s.vault.Delete(key)
+	var removed []string
+	for id, ref := range previous {
+		// Only legacy accounts have a 64-character binding and a suffix.
+		if _, sealed := old[ref]; !sealed && current[id] != ref && len(ref) > 65 && ref[64] == '.' && !strings.ContainsRune(ref, 0) {
+			removed = append(removed, ref)
 		}
 	}
+	s.retireLegacyCredentials(removed)
 	return d, nil
 }
 
 func (s *Store) Resolve(p Profile, password string) (transport.Config, error) {
-	d := s.Snapshot()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := s.data
 	refs := d.refs()
 	secret := func(id, ref, origin string) (string, error) {
 		if ref == "" || ref != refs[id] || !strings.HasPrefix(ref, origin+".") {
 			return "", nil
 		}
-		return s.vault.Get(ref)
+		return s.readCredential(ref)
 	}
 	seen := map[string]bool{}
 	var build func(Profile, string) (transport.Config, error)

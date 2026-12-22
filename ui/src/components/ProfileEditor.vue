@@ -223,7 +223,7 @@ async function submit(mode: 'save' | 'once' | 'both') {
                   <input
                     v-model="password"
                     :type="show ? 'text' : 'password'"
-                    :placeholder="p.secretRef ? '已保存在钥匙串，留空沿用' : '留空时连接前询问'"
+                    :placeholder="p.secretRef ? '已在本机保存，留空沿用' : '留空时连接前询问'"
                     autocomplete="new-password"
                     @keydown.enter="submit('both')"
                   />
@@ -232,7 +232,7 @@ async function submit(mode: 'save' | 'once' | 'both') {
                   </button></div
               ></label>
               <label class="check" style="padding-top: 18px"
-                ><input type="checkbox" v-model="remember" />保存到钥匙串</label
+                ><input type="checkbox" v-model="remember" />在本机加密保存</label
               >
             </div>
             <label class="field"
