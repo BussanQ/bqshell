@@ -56,6 +56,7 @@ const defaults: Preferences = {
   autoCD: false,
   completionSeconds: 3,
   completionHidden: false,
+  expandedFolders: [],
   closeManager: true,
   encoding: 'UTF-8',
   backspace: 'bs',

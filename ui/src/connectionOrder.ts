@@ -2,8 +2,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { db, profiles, saveLater } from './state'
 import type { Profile } from './types'
 
-// Expansion is shared for this app session. Only manual ordering survives a restart.
-export const expanded = ref(new Set<string>())
+export const expanded = computed(() => new Set(db.settings.expandedFolders))
 const collator = new Intl.Collator('zh-CN')
 export const orderedProfiles = computed(() =>
   db.settings.manualProfileOrder

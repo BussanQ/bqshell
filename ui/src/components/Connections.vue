@@ -79,8 +79,13 @@ const all = computed(() => {
 const searchClosed = ref(new Set<string>())
 watch(query, () => searchClosed.value.clear())
 function toggle(path: string) {
-  const paths = props.compact && query.value ? searchClosed.value : expanded.value
+  const searching = props.compact && query.value
+  const paths = searching ? searchClosed.value : new Set(expanded.value)
   if (!paths.delete(path)) paths.add(path)
+  if (!searching) {
+    db.settings.expandedFolders = [...paths]
+    saveLater()
+  }
 }
 const byFolder = computed(() => {
   const index = new Map<string, Profile[]>()
@@ -264,13 +269,16 @@ async function folder(old = '', parent = '') {
   if (!validName(name.trim())) return fail('请输入有效名称，不能含有斜杠')
   const path = (parent ? parent + '/' : '') + name.trim()
   if (db.folders.includes(path)) return fail('该分组已存在')
+  let open = db.settings.expandedFolders
   if (old) {
     const replace = (f: string) => (f === old || f.startsWith(old + '/') ? path + f.slice(old.length) : f)
     db.folders = db.folders.map(replace)
     db.profiles.forEach((p) => (p.folder = replace(p.folder)))
-    expanded.value = new Set([...expanded.value].map(replace))
+    open = open.map(replace)
   } else db.folders.push(path)
-  for (let p = parent; p; p = parentFolder(p)) expanded.value.add(p)
+  const paths = new Set(open)
+  for (let p = parent; p; p = parentFolder(p)) paths.add(p)
+  db.settings.expandedFolders = [...paths]
   if (!props.compact) group.value = '/' + path
   saveLater()
 }
@@ -295,7 +303,7 @@ function editFolder(e: MouseEvent, f: string) {
           return
         const includes = (v: string) => v === f || v.startsWith(f + '/')
         db.folders = db.folders.filter((n) => !includes(n))
-        for (const path of expanded.value) if (includes(path)) expanded.value.delete(path)
+        db.settings.expandedFolders = db.settings.expandedFolders.filter((path) => !includes(path))
         db.profiles.forEach((p) => {
           if (includes(p.folder)) p.folder = ''
         })
