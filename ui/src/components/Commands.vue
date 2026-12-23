@@ -154,12 +154,12 @@ async function clear() {
 </script>
 <template>
   <div class="flex-pane">
-    <div class="toolbar slim">
+    <div class="toolbar slim" :class="{ 'command-tools': t.pane === 'commands' }">
       <div class="inline-field" style="width: 210px">
         <Search /><input v-model="filter" placeholder="搜索命令" />
       </div>
       <template v-if="t.pane === 'commands'">
-        <select v-model="group" style="max-width: 160px">
+        <select v-model="group" aria-label="命令分类" :title="group || '所有分类'">
           <option value="">所有分类</option>
           <option v-for="g in groups" :key="g">{{ g }}</option>
         </select>
@@ -181,30 +181,35 @@ async function clear() {
     </div>
     <div class="scroll grow">
       <template v-if="t.pane === 'commands'">
-        <div
-          class="item-row command-item"
-          v-for="c in snippets"
-          :key="c.id"
-          @dblclick="prepare(c, false)"
-          @contextmenu="
-            menu($event, [
-              { name: '填入命令栏', run: () => prepare(c, false) },
-              { name: '复制', run: () => copy(c.text) },
-              { name: '编辑', run: () => edit(c) },
-              { name: '删除', run: () => remove(c), danger: true },
-            ])
-          "
-        >
-          <small class="ellipsis" style="width: 105px">{{ c.group }}</small
-          ><b class="ellipsis" style="width: 134px">{{ c.name }}</b
-          ><code class="ellipsis grow" :title="c.text">{{ c.text }}</code>
-          <button class="icon" title="编辑" @click="edit(c)"><Pencil /></button
-          ><button class="icon" title="删除" @click="remove(c)"><Trash2 /></button>
-          <button class="text-btn blue" @click="prepare(c)">
-            <Play />{{ !canSend ? '复制' : c.enter ? '执行' : '填入' }}
-          </button>
+        <div v-if="snippets.length" class="command-grid">
+          <div
+            v-for="c in snippets"
+            :key="c.id"
+            class="command-tile"
+            role="group"
+            :aria-label="c.name"
+            @contextmenu="
+              menu($event, [
+                { name: '填入命令栏', run: () => prepare(c, false) },
+                { name: '复制', run: () => copy(c.text) },
+                { name: '编辑', run: () => edit(c) },
+                { name: '删除', run: () => remove(c), danger: true },
+              ])
+            "
+          >
+            <b class="ellipsis grow" :title="c.name" @dblclick="prepare(c, false)">{{ c.name }}</b>
+            <button class="icon" title="编辑" @click="edit(c)"><Pencil /></button>
+            <button class="icon" title="删除" @click="remove(c)"><Trash2 /></button>
+            <button
+              class="icon blue"
+              :title="!canSend ? '复制' : c.enter ? '执行' : '填入命令栏'"
+              @click="prepare(c)"
+            >
+              <Play v-if="canSend" /><Copy v-else />
+            </button>
+          </div>
         </div>
-        <div class="empty mini" v-if="!snippets.length">
+        <div class="empty mini" v-else>
           {{ filter ? '没有匹配的命令' : '把常用命令保存在这里，按分类调用'
           }}<button v-if="!filter" @click="edit()"><Plus />添加快捷命令</button>
         </div>

@@ -172,6 +172,37 @@
 .command-bar .targets .row {
   margin-bottom: 5px;
 }
+.toolbar.slim.command-tools select {
+  flex: none;
+  width: clamp(104px, 25%, 160px);
+  padding: 2px 28px 2px 8px;
+}
+.command-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
+  gap: 8px;
+  padding: 8px 12px;
+}
+.command-tile {
+  display: flex;
+  align-items: center;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--subtle);
+}
+.command-tile:hover,
+.command-tile:focus-within {
+  border-color: var(--border);
+  background: var(--hover);
+}
+.command-tile b {
+  margin-right: 8px;
+}
+.command-tile .icon .lucide {
+  width: 14px;
+  height: 14px;
+}
 .command-item {
   padding: 8px 12px !important;
 }
@@ -546,14 +577,14 @@
   .pane-tabs button:not(.icon) {
     padding: 0 6px;
   }
-  .command-item > small {
-    display: none;
-  }
-  .command-item > b {
-    max-width: 23%;
-  }
 }
 @container session (max-width:485px) {
+  .command-tools {
+    flex-wrap: wrap;
+  }
+  .command-tools .inline-field {
+    flex: 1 0 100%;
+  }
   .pane-tabs button:not(.chosen) span {
     display: none;
   }
