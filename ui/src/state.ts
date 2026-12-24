@@ -3,6 +3,7 @@ import { api, clone, on, uid } from './bridge'
 import { builtins, defaultShortcuts } from './palettes'
 import type {
   FileTarget,
+  HostChange,
   Info,
   Job,
   Preferences,
@@ -283,7 +284,7 @@ export function normalize(p: Profile): Profile {
 }
 
 let saving: Promise<unknown> = Promise.resolve()
-export function save(secrets: Record<string, string> = {}): Promise<void> {
+export function save(secrets: Record<string, string> = {}, hostChange?: HostChange): Promise<void> {
   const bind = () =>
     Object.keys(secrets)
       .map((id) => {
@@ -296,7 +297,7 @@ export function save(secrets: Record<string, string> = {}): Promise<void> {
   const destinations = bind()
   const task = saving.then(async () => {
     if (destinations !== bind()) throw new Error('连接配置已变化，凭据未保存，请重新输入')
-    const refs = await api<Record<string, string>>('save', { state: toRaw(db), secrets })
+    const refs = await api<Record<string, string>>('save', { state: toRaw(db), secrets, hostChange })
     for (const item of [...db.profiles, ...db.proxies]) {
       if (Object.hasOwn(refs, item.id)) item.secretRef = refs[item.id] || undefined
     }

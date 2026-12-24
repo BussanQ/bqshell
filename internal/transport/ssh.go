@@ -165,7 +165,18 @@ func keySigner(path, passphrase string, secret func(string) (string, error)) (ss
 	return ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
 }
 
+// SSHAddress uses the same host spelling and default port as the handshake.
+func SSHAddress(host string, port int) (string, error) {
+	if port == 0 {
+		port = 22
+	}
+	return address(host, port)
+}
+
 func dialSSH(ctx context.Context, c Config, callbacks Callbacks, depth int) (*ssh.Client, error) {
+	if depth > 0 && callbacks.JumpHostKey != nil {
+		callbacks.HostKey = callbacks.JumpHostKey
+	}
 	if callbacks.HostKey == nil {
 		return nil, errors.New("未提供 SSH 主机指纹验证回调")
 	}
@@ -175,7 +186,7 @@ func dialSSH(ctx context.Context, c Config, callbacks Callbacks, depth int) (*ss
 	if c.Port == 0 {
 		c.Port = 22
 	}
-	addr, err := address(c.Host, c.Port)
+	addr, err := SSHAddress(c.Host, c.Port)
 	if err != nil {
 		return nil, err
 	}

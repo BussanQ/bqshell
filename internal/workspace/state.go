@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"bqshell/internal/transport"
 )
@@ -104,7 +103,7 @@ type Store struct {
 	credentials map[string][]byte
 	keyID       string
 	cipher      cipher.AEAD
-	hostMu      sync.Mutex
+	hostChanges map[string]HostChange
 	hosts       []Host
 }
 
@@ -141,7 +140,7 @@ func Open(dir string, vault Vault) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: dir, vault: vault, hosts: []Host{}}
+	s := &Store{Dir: dir, vault: vault, hosts: []Host{}, hostChanges: make(map[string]HostChange)}
 	disk := workspaceFile{Data: Empty()}
 	for file, out := range map[string]any{"workspace.json": &disk, "hosts.json": &s.hosts} {
 		b, err := Read(filepath.Join(dir, file), 32<<20)
@@ -243,6 +242,12 @@ func (d Data) refs() map[string]string {
 // secrets is a patch keyed by profile/proxy ID. Missing means retain the
 // previous credential if and only if the destination is unchanged.
 func (s *Store) Save(d Data, secrets map[string]string) (Data, error) {
+	return s.SaveWithHostChange(d, secrets, nil)
+}
+
+// SaveWithHostChange applies only the exact conflict reviewed in the editor.
+// Workspace and host operations share mu so verification cannot race the save.
+func (s *Store) SaveWithHostChange(d Data, secrets map[string]string, change *HostChange) (Data, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if d.Version != 1 || !bytes.HasPrefix(bytes.TrimSpace(d.Settings), []byte("{")) {
@@ -296,9 +301,31 @@ func (s *Store) Save(d Data, secrets map[string]string) (Data, error) {
 		}
 		p.SecretRef = ref
 	}
-	old := s.credentials
+	var hosts []Host
+	if change != nil {
+		var err error
+		hosts, err = s.replacingHost(d, *change)
+		if err != nil {
+			return Data{}, err
+		}
+	}
+	before, old := s.data, s.credentials
 	if err := s.commitWorkspace(d, credentials); err != nil {
 		return Data{}, err
+	}
+	if change != nil {
+		// Publish trust last. Even if restoring the workspace fails, the
+		// previous pin remains in effect and no credentials are retired.
+		if err := s.save("hosts.json", hosts); err != nil {
+			return Data{}, errors.Join(err, s.commitWorkspace(before, old))
+		}
+		s.hosts = hosts
+		s.clearHostChanges(change.Old.Address)
+	}
+	for id, pending := range s.hostChanges {
+		if !pending.matches(d) {
+			delete(s.hostChanges, id)
+		}
 	}
 	current := d.refs()
 	var removed []string
@@ -380,66 +407,4 @@ func (s *Store) Resolve(p Profile, password string) (transport.Config, error) {
 		return c, nil
 	}
 	return build(p, password)
-}
-
-type Host struct {
-	Address     string `json:"address"`
-	Algorithm   string `json:"algorithm"`
-	Fingerprint string `json:"fingerprint"`
-	Added       int64  `json:"added"`
-}
-
-func (s *Store) Hosts() []Host {
-	s.hostMu.Lock()
-	defer s.hostMu.Unlock()
-	return slices.Clone(s.hosts)
-}
-
-func (s *Store) Forget(h Host) error {
-	s.hostMu.Lock()
-	defer s.hostMu.Unlock()
-	next := slices.DeleteFunc(slices.Clone(s.hosts), func(old Host) bool { return old.Address == h.Address && old.Fingerprint == h.Fingerprint })
-	if err := s.save("hosts.json", next); err != nil {
-		return err
-	}
-	s.hosts = next
-	return nil
-}
-
-// Verify rechecks the binding under the lock after a user prompt. Concurrent
-// first connections to the same address cannot replace one another's pins.
-func (s *Store) Verify(h Host, ask func() (bool, error)) error {
-	check := func() (bool, error) {
-		for _, old := range s.hosts {
-			if old.Address == h.Address {
-				if old.Fingerprint != h.Fingerprint {
-					return true, fmt.Errorf("主机 %s 的指纹已变更，连接已拒绝。\n已记录 %s\n本次 %s\n请先与管理员核对，再到设置中移除旧指纹。", h.Address, old.Fingerprint, h.Fingerprint)
-				}
-				return true, nil
-			}
-		}
-		return false, nil
-	}
-	s.hostMu.Lock()
-	found, err := check()
-	s.hostMu.Unlock()
-	if found {
-		return err
-	}
-	save, err := ask()
-	if err != nil {
-		return err
-	}
-	s.hostMu.Lock()
-	defer s.hostMu.Unlock()
-	if found, err = check(); found || !save {
-		return err
-	}
-	h.Added = time.Now().UnixMilli()
-	next := append(s.hosts, h)
-	if err := s.save("hosts.json", next); err != nil {
-		return err
-	}
-	s.hosts = next
-	return nil
 }

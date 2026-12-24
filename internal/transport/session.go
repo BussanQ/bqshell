@@ -58,8 +58,9 @@ type Proxy struct {
 }
 
 type Callbacks struct {
-	HostKey   ssh.HostKeyCallback
-	Challenge ssh.KeyboardInteractiveChallenge
+	HostKey     ssh.HostKeyCallback
+	JumpHostKey ssh.HostKeyCallback // Optional verifier for jumps, defaults to HostKey.
+	Challenge   ssh.KeyboardInteractiveChallenge
 	// LoginSecret is reserved for client-generated login prompts. Server
 	// challenges (including OTPs) must always go through Challenge.
 	LoginSecret func(user, host string, port int, label string, primary bool) (string, error)

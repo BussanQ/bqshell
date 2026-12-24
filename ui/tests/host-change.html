@@ -1,0 +1,74 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>连接编辑器指纹更新测试</title>
+<link rel="stylesheet" href="../src/style.css">
+<div id="app"></div>
+<output></output>
+<script type="module">
+  // Open /tests/host-change.html through Vite. No native bridge or network login.
+  import { createApp, h, nextTick } from 'vue'
+  import ProfileEditor from '../src/components/ProfileEditor.vue'
+  import { db, fresh, newTab, ui } from '../src/state'
+
+  const output = document.querySelector('output')
+  const profile = { ...fresh(), host: 'Host.test', user: 'lab' }
+  const pin = { address: 'host.test:22', algorithm: 'ssh-ed25519', added: 0 }
+  const change = {
+    profileId: profile.id, jumpId: '', proxyId: '', token: 'reviewed',
+    old: { ...pin, fingerprint: 'SHA256:old' }, new: { ...pin, fingerprint: 'SHA256:new' },
+  }
+  const saves = []
+  let connections = 0
+  function postMessage(line) {
+    const { id, method, params } = JSON.parse(line)
+    if (method === 'save') saves.push(params)
+    if (method === 'open') connections++
+    window.__bqReceive({ id, result: method === 'host.change' ? change : {}, error: method === 'open' ? '拒绝' : '' })
+  }
+  window.webkit = { messageHandlers: { bq: { postMessage } } }
+  newTab()
+  createApp(() => ui.draft && h(ProfileEditor, { profile: ui.draft })).mount('#app')
+
+  function check(ok, message) {
+    if (ok) return
+    output.value = 'FAIL ' + message
+    throw new Error(message)
+  }
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+  async function edit() {
+    db.profiles = [{ ...profile }]
+    ui.draft = db.profiles[0]
+    await flush()
+    const warning = document.querySelector('[role=alert]')?.textContent
+    check(warning?.includes('SHA256:old') && warning.includes('SHA256:new'), '缺少新旧指纹')
+  }
+  async function click(label) {
+    const button = [...document.querySelectorAll('.modal-foot button')].find(b => b.textContent.trim() === label)
+    check(button && !button.disabled, label)
+    button.click()
+    await flush()
+    check(!ui.draft, '编辑器未关闭')
+  }
+
+  await edit()
+  await click('取消')
+  check(!saves.length && !connections, '取消时提交了请求')
+  await edit()
+  await click('仅连接')
+  check(!saves.length && connections === 1, '仅连接时保存了指纹')
+  await edit()
+  const port = document.querySelector('input[type=number]')
+  port.value = '2222'
+  port.dispatchEvent(new Event('input'))
+  await nextTick()
+  check(!document.querySelector('[role=alert]'), '改端口后仍显示旧指纹')
+  await click('保存')
+  check(saves.length === 1 && !saves[0].hostChange, '错误地携带了旧目标指纹')
+  await edit()
+  await click('保存并覆盖指纹')
+  check(saves[1]?.hostChange?.token === change.token && connections === 1, '未提交已展示的指纹')
+  await edit()
+  await click('保存、覆盖指纹并连接')
+  check(saves[2]?.hostChange?.token === change.token && connections === 2, '保存并连接失败')
+  output.value = 'PASS'
+</script>

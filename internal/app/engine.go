@@ -98,15 +98,19 @@ func (e *Engine) ask(ctx context.Context, p prompt) (answer, error) {
 	}
 }
 
-func (e *Engine) callbacks(ctx context.Context, id string) transport.Callbacks {
-	return transport.Callbacks{
-		HostKey: func(addr string, _ net.Addr, key ssh.PublicKey) error {
+func (e *Engine) callbacks(ctx context.Context, id string, profile workspace.Profile) transport.Callbacks {
+	verify := func(p workspace.Profile) ssh.HostKeyCallback {
+		return func(addr string, _ net.Addr, key ssh.PublicKey) error {
 			h := workspace.Host{Address: strings.ToLower(addr), Algorithm: key.Type(), Fingerprint: ssh.FingerprintSHA256(key)}
-			return e.store.Verify(h, func() (bool, error) {
+			return e.store.VerifyProfile(p, h, func() (bool, error) {
 				a, err := e.ask(ctx, prompt{Session: id, Type: "host", Host: &h})
 				return a.Remember, err
 			})
-		},
+		}
+	}
+	return transport.Callbacks{
+		HostKey:     verify(profile),
+		JumpHostKey: verify(workspace.Profile{}),
 		Challenge: func(user, instruction string, prompts []string, echo []bool) ([]string, error) {
 			a, err := e.ask(ctx, prompt{Session: id, Type: "auth", User: user, Instruction: instruction, Prompts: prompts, Echo: echo})
 			return a.Values, err
@@ -205,7 +209,7 @@ func (e *Engine) open(r request) (any, error) {
 			return nil, err
 		}
 	} else {
-		s.term, err = transport.Dial(ctx, c, e.callbacks(ctx, id))
+		s.term, err = transport.Dial(ctx, c, e.callbacks(ctx, id, p))
 		if err != nil {
 			return nil, err
 		}

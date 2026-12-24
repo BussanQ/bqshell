@@ -67,6 +67,14 @@ export type ProxyDef = {
 }
 export type Key = { name: string; path: string; fingerprint: string; publicKey: string }
 export type Host = { address: string; algorithm: string; fingerprint: string; added: number }
+export type HostChange = {
+  profileId: string
+  jumpId: string
+  proxyId: string
+  token: string
+  old: Host
+  new: Host
+}
 export type Snippet = { id: string; group: string; name: string; text: string; enter: boolean }
 export type Library = { path: string; fonts: string[]; images: string[] }
 export type Mapping = {

@@ -42,6 +42,8 @@ type request struct {
 	Answer   answer            `json:"answer"`
 	Transfer transfer          `json:"transfer"`
 	Document files.Document    `json:"document"`
+
+	HostChange *workspace.HostChange `json:"hostChange"`
 }
 
 func (e *Engine) Call(method string, body json.RawMessage) (any, error) {
@@ -55,7 +57,7 @@ func (e *Engine) Call(method string, body json.RawMessage) (any, error) {
 	case "init":
 		return map[string]any{"state": e.store.Snapshot(), "home": e.local.Home(), "config": e.store.Dir, "user": os.Getenv("USER"), "shell": os.Getenv("SHELL")}, nil
 	case "save":
-		saved, err := e.store.Save(r.State, r.Secrets)
+		saved, err := e.store.SaveWithHostChange(r.State, r.Secrets, r.HostChange)
 		if err != nil {
 			return nil, err
 		}
@@ -95,6 +97,8 @@ func (e *Engine) Call(method string, body json.RawMessage) (any, error) {
 		return data, nil
 	case "hosts":
 		return e.store.Hosts(), nil
+	case "host.change":
+		return e.store.PendingHostChange(r.ID), nil
 	case "host.forget":
 		return nil, e.store.Forget(r.Host)
 	case "key.info":

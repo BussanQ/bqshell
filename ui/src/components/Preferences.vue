@@ -636,7 +636,7 @@ onMounted(async () => {
             <h3 class="grow">已信任的 SSH 主机</h3>
             <button @click="getHosts"><RefreshCw />刷新</button>
           </div>
-          <p class="muted">连接时若发现指纹改变，将拒绝连接。请与管理员核对后再移除旧指纹。</p>
+          <p class="muted">指纹变更时会拒绝连接。与管理员核对后，可编辑并保存对应连接以覆盖旧指纹，也可在此移除旧记录。</p>
           <div v-if="!hosts.length" class="empty"><ShieldCheck />暂无已信任的主机</div>
           <div v-for="h in hosts" :key="h.address" class="item-row">
             <div class="grow selectable">
