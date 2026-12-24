@@ -15,9 +15,9 @@ import {
   ArrowRight,
   FileKey,
 } from '@lucide/vue'
-import { api, clone, pick } from '../bridge'
+import { api, clone, pick, sshEndpoint } from '../bridge'
 import { connect, db, fail, fresh, info, normalize, profiles, save, ssh, terminal, ui } from '../state'
-import { protocols, type Profile, type Protocol, type Rule } from '../types'
+import { protocols, type HostChange, type Profile, type Protocol, type Rule } from '../types'
 import { encodings, keySeq } from '../palettes'
 import Modal from './Modal.vue'
 import RuleEditor from './RuleEditor.vue'
@@ -29,6 +29,22 @@ const page = ref('general'),
   busy = ref(false),
   error = ref('')
 const editing = computed(() => db.profiles.some((item) => item.id === p.id))
+const pending = ref<HostChange | null>(null)
+const checking = ref(editing.value && ssh(p))
+const hostChange = computed(() => {
+  const change = pending.value
+  if (
+    change &&
+    editing.value &&
+    ssh(p) &&
+    change.profileId === p.id &&
+    change.jumpId === p.jumpId &&
+    change.proxyId === p.proxyId &&
+    change.new.address === sshEndpoint(p.host.trim(), p.port).toLowerCase()
+  ) {
+    return change
+  }
+})
 const remember = ref(!!p.secretRef)
 const editor = ref<Rule | null | undefined>()
 const serials = ref<string[]>([])
@@ -73,8 +89,16 @@ watch(
     if (v === 'serial') void devices().catch(fail)
   },
 )
-onMounted(() => {
+onMounted(async () => {
   if (p.protocol === 'serial') void devices().catch(fail)
+  if (!checking.value) return
+  try {
+    pending.value = await api<HostChange | null>('host.change', { id: p.id })
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    checking.value = false
+  }
 })
 watch(
   () => [p.host, p.port, p.user, p.auth, p.keyPath, p.tls, p.protocol],
@@ -101,7 +125,7 @@ function ruleDone(rule: Rule) {
   editor.value = undefined
 }
 async function submit(mode: 'save' | 'once' | 'both') {
-  if (busy.value) return
+  if (busy.value || checking.value) return
   error.value = ''
   if (remote.value && (!p.host.trim() || !Number.isInteger(p.port) || p.port < 1 || p.port > 65535))
     error.value = '请输入主机和有效端口'
@@ -124,7 +148,7 @@ async function submit(mode: 'save' | 'once' | 'both') {
       const secrets: Record<string, string> = {}
       if (!remember.value || !hasPassword.value) secrets[p.id] = ''
       else if (password.value) secrets[p.id] = password.value
-      await save(secrets)
+      await save(secrets, hostChange.value)
       p.secretRef = db.profiles.find((x) => x.id === p.id)?.secretRef
     }
     ui.draft = null
@@ -139,9 +163,21 @@ async function submit(mode: 'save' | 'once' | 'both') {
 }
 </script>
 <template>
-  <Modal :title="editing ? '编辑连接' : '新建连接'" :width="734" :layer="40" locked @close="ui.draft = null">
+  <Modal
+    :title="editing ? '编辑连接' : '新建连接'"
+    :width="734"
+    :layer="40"
+    locked
+    @close="!busy && (ui.draft = null)"
+  >
     <template #icon><SquareTerminal /></template>
-    <div class="split-dialog profile-editor">
+    <div v-if="hostChange" class="warning wrap" role="alert">
+      <strong>{{ hostChange.new.address }} 的 SSH 主机指纹已变更</strong>
+      <div class="code">原指纹　{{ hostChange.old.algorithm }}　{{ hostChange.old.fingerprint }}</div>
+      <div class="code">新指纹　{{ hostChange.new.algorithm }}　{{ hostChange.new.fingerprint }}</div>
+      请先与管理员核对新指纹。保存将覆盖旧指纹，影响本机使用该地址和端口的所有连接。
+    </div>
+    <div class="split-dialog profile-editor" :inert="busy || undefined">
       <nav class="rail">
         <button v-for="n in nav" :key="n.id" :class="{ chosen: page === n.id }" @click="page = n.id">
           <component :is="n.icon" />{{ n.label }}
@@ -225,7 +261,7 @@ async function submit(mode: 'save' | 'once' | 'both') {
                     :type="show ? 'text' : 'password'"
                     :placeholder="p.secretRef ? '已在本机保存，留空沿用' : '留空时连接前询问'"
                     autocomplete="new-password"
-                    @keydown.enter="submit('both')"
+                    @keydown.enter="!hostChange && submit('both')"
                   />
                   <button class="icon" title="显示或隐藏" @click.prevent="show = !show">
                     <EyeOff v-if="show" /><Eye v-else />
@@ -399,8 +435,12 @@ async function submit(mode: 'save' | 'once' | 'both') {
       <span v-if="error" class="danger grow ellipsis" :title="error">{{ error }}</span>
       <button :disabled="busy" @click="ui.draft = null">取消</button>
       <button :disabled="busy" @click="submit('once')">仅连接</button>
-      <button :disabled="busy" @click="submit('save')">保存</button>
-      <button class="primary" :disabled="busy" @click="submit('both')">保存并连接 <ArrowRight /></button>
+      <button :disabled="busy || checking" @click="submit('save')">
+        {{ hostChange ? '保存并覆盖指纹' : '保存' }}
+      </button>
+      <button class="primary" :disabled="busy || checking" @click="submit('both')">
+        {{ hostChange ? '保存、覆盖指纹并连接' : '保存并连接' }} <ArrowRight />
+      </button>
     </template>
   </Modal>
   <RuleEditor
