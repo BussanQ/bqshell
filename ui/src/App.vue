@@ -19,7 +19,7 @@ import {
   SquareTerminal,
   X,
 } from '@lucide/vue'
-import { api, basename, clone, on } from './bridge'
+import { api, basename, clone, copy, on } from './bridge'
 import { actionNames, readable } from './palettes'
 import { shortcut, tabShortcut } from './shortcuts'
 import {
@@ -49,6 +49,7 @@ import {
   ssh,
   tabs,
   terminal,
+  toast,
   savedProfile,
   ui,
 } from './state'
@@ -250,11 +251,28 @@ function key(e: KeyboardEvent) {
     action(name)
   }
 }
+function tabHost(tab: Tab) {
+  const { protocol, host } = tab.profile
+  if (tab.status === 'new' || protocol === 'local' || protocol === 'serial') return ''
+  const address = host.trim()
+  // Failed connections may still contain a pasted URL, credentials or port.
+  if (/[\s@/?#\\]/.test(address)) return ''
+  if (address.includes(':') && !/^\[?[\da-f.]*:[\da-f.]*:[\da-f:.]*(%[\w.-]+)?\]?$/i.test(address)) return ''
+  return address
+}
 function tabMenu(e: MouseEvent, tab: Tab) {
   const blank = tab.status === 'new'
+  const host = tabHost(tab)
   const disconnected = tabs.filter(offline)
   menu(e, [
-    { name: '新建标签页', run: () => newTab() },
+    {
+      name: '复制主机',
+      disabled: !host,
+      run: async () => {
+        await copy(host)
+        toast('已复制主机地址')
+      },
+    },
     { name: '克隆会话', run: () => connect(tab.profile, '', undefined, { once: tab.once }), disabled: blank },
     {
       name: '重命名标签',
